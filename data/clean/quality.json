@@ -1,0 +1,110 @@
+{
+ "generated_at_utc": "2026-12-06T00:08:07+00:00",
+ "history": {
+  "first_period_utc": "2015-07-01T05:00:00+00:00",
+  "last_period_utc": "2026-12-06T05:00:00+00:00",
+  "first_operating_date": "2015-07-01",
+  "last_operating_date": "2026-12-05",
+  "last_demand_period_utc": "2026-12-05T18:00:00+00:00",
+  "last_forecast_period_utc": "2026-12-06T05:00:00+00:00"
+ },
+ "rows": 100225,
+ "rows_by_source": {
+  "bulk": 99134,
+  "api": 1091
+ },
+ "duplicate_hours_in_clean_table": 0,
+ "duplicate_hours_inside_raw_sources": {},
+ "missing_hours": {
+  "count": 0,
+  "gaps": []
+ },
+ "missing_demand_values": {
+  "count_up_to_last_reported_hour": 8,
+  "trailing_hours_with_forecast_but_no_demand_yet": 11,
+  "gaps": [
+   {
+    "first_missing_utc": "2016-05-24T21:00:00+00:00",
+    "last_missing_utc": "2016-05-24T23:00:00+00:00",
+    "hours": 3
+   },
+   {
+    "first_missing_utc": "2025-02-28T14:00:00+00:00",
+    "last_missing_utc": "2025-02-28T14:00:00+00:00",
+    "hours": 1
+   },
+   {
+    "first_missing_utc": "2025-06-25T22:00:00+00:00",
+    "last_missing_utc": "2025-06-25T22:00:00+00:00",
+    "hours": 1
+   },
+   {
+    "first_missing_utc": "2026-09-11T18:00:00+00:00",
+    "last_missing_utc": "2026-09-11T18:00:00+00:00",
+    "hours": 1
+   },
+   {
+    "first_missing_utc": "2026-10-14T20:00:00+00:00",
+    "last_missing_utc": "2026-10-14T21:00:00+00:00",
+    "hours": 2
+   }
+  ]
+ },
+ "missing_forecast_values": {
+  "count": 0,
+  "gaps": []
+ },
+ "zero_or_negative_demand": {
+  "count": 0,
+  "hours": []
+ },
+ "demand_above_1.5x_prior_max": {
+  "definition": "demand > 1.5 x max(demand over all earlier hours)",
+  "count": 0,
+  "historical_max_mwh": 25898.0,
+  "historical_max_at_utc": "2025-06-24T23:00:00+00:00",
+  "hours": []
+ },
+ "forecast_zero_or_negative": 0,
+ "local_days": {
+  "range": [
+   "2015-07-02",
+   "2026-12-04"
+  ],
+  "hours_per_day_counts": {
+   "23": 11,
+   "24": 4151,
+   "25": 12
+  },
+  "calendar_23h_days": 11,
+  "calendar_25h_days": 12,
+  "days_with_23h_in_data": [
+   "2016-03-13",
+   "2017-03-12",
+   "2018-03-11",
+   "2019-03-10",
+   "2020-03-08",
+   "2021-03-14",
+   "2022-03-13",
+   "2023-03-12",
+   "2024-03-10",
+   "2025-03-09",
+   "2026-03-08"
+  ],
+  "days_with_25h_in_data": [
+   "2015-11-01",
+   "2016-11-06",
+   "2017-11-05",
+   "2018-11-04",
+   "2019-11-03",
+   "2020-11-01",
+   "2021-11-07",
+   "2022-11-06",
+   "2023-11-05",
+   "2024-11-03",
+   "2025-11-02",
+   "2026-11-01"
+  ],
+  "days_with_other_counts": {}
+ }
+}
