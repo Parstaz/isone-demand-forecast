@@ -2,7 +2,6 @@
 
     python -m src.ingest bulk            # ISNE rows from every EIA-930 six-month BALANCE file
     python -m src.ingest api [days]      # trailing N days (default 45) of D + DF from the EIA API v2
-    python -m src.ingest api-history     # full-history D from the API, for the target check only
 
 Bulk: data/raw/bulk/<source file stem>.ISNE.lm-<Last-Modified>.csv holds the header line and every ISNE
 line exactly as it appears in the source file. data/raw/bulk/manifest.jsonl records the source file, URL,
@@ -33,7 +32,7 @@ import requests
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "data" / "raw"
-BULK_DIR, API_DIR, API_HIST_DIR = RAW / "bulk", RAW / "api", RAW / "api_target_check"
+BULK_DIR, API_DIR = RAW / "bulk", RAW / "api"
 BULK_URL = "https://www.eia.gov/electricity/gridmonitor/sixMonthFiles/"
 API_URL = "https://api.eia.gov/v2/electricity/rto/region-data/data/"
 BA = "ISNE"
@@ -222,7 +221,5 @@ if __name__ == "__main__":
         backfill_bulk()
     elif cmd == "api":
         pull_api(days=int(sys.argv[2]) if len(sys.argv) > 2 else 45)
-    elif cmd == "api-history":
-        pull_api(types=("D",), out_dir=API_HIST_DIR, start="2015-07-01T00")
     else:
         sys.exit(__doc__)
