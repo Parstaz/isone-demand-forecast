@@ -30,7 +30,9 @@ ROOT = Path(__file__).resolve().parents[1]
 CLEAN = ROOT / "data" / "clean"
 TZ = "America/New_York"
 VALUE_COLS = ["demand_mwh", "isone_forecast_archived_mwh"]
-BULK_COLS = {"Demand (MW)": "demand_mwh", "Demand Forecast (MW)": "isone_forecast_archived_mwh"}
+# Target = EIA's adjusted demand (identical to the API's D; equals reported demand except where EIA imputed it).
+BULK_DEMAND, BULK_DEMAND_ADJ, BULK_DEMAND_IMP = "Demand (MW)", "Demand (MW) (Adjusted)", "Demand (MW) (Imputed)"
+BULK_FORECAST = "Demand Forecast (MW)"
 API_TYPES = {"D": "demand_mwh", "DF": "isone_forecast_archived_mwh"}
 BULK_TIME = "%m/%d/%Y %I:%M:%S %p"
 
@@ -64,9 +66,14 @@ def _dedupe(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
 def parse_bulk_extract(path: Path) -> pd.DataFrame:
     raw = pd.read_csv(path, dtype=str, keep_default_na=False)
     out = pd.DataFrame({"period_utc": pd.to_datetime(raw["UTC Time at End of Hour"], format=BULK_TIME).dt.tz_localize("UTC")})
-    for src, dst in BULK_COLS.items():
-        col = raw[src] if src in raw else pd.Series("", index=raw.index)
-        out[dst] = pd.to_numeric(col.str.replace(",", "", regex=False).str.strip().replace("", np.nan), errors="raise").astype(float)
+    def num(c):
+        col = raw[c] if c in raw else pd.Series("", index=raw.index)
+        return pd.to_numeric(col.str.replace(",", "", regex=False).str.strip().replace("", np.nan), errors="raise").astype(float)
+    reported, adjusted = num(BULK_DEMAND), num(BULK_DEMAND_ADJ)
+    out["demand_mwh"] = adjusted.where(adjusted.notna(), reported)
+    out["isone_forecast_archived_mwh"] = num(BULK_FORECAST)
+    imputed_col = raw[BULK_DEMAND_IMP].str.strip().ne("") if BULK_DEMAND_IMP in raw else pd.Series(False, index=raw.index)
+    out["is_imputed"] = (imputed_col | (reported.isna() & adjusted.notna())).astype(bool)
     return out
 
 
@@ -117,6 +124,7 @@ def replay(sources: list[Source]) -> tuple[pd.DataFrame, pd.DataFrame]:
     state = pd.DataFrame(columns=VALUE_COLS + ["source", "first_seen", "last_updated"],
                          index=pd.DatetimeIndex([], tz="UTC", name="period_utc"))
     state = state.astype({c: float for c in VALUE_COLS} | {"source": object})
+    state["is_imputed"] = pd.Series(dtype=bool)
     state["first_seen"] = pd.Series(dtype="datetime64[us, UTC]")
     state["last_updated"] = pd.Series(dtype="datetime64[us, UTC]")
     revs = []
@@ -143,6 +151,9 @@ def replay(sources: list[Source]) -> tuple[pd.DataFrame, pd.DataFrame]:
             state.loc[upd[upd].index, c] = new[upd]
             touched |= upd
         state.loc[touched[touched].index, "last_updated"] = t
+        if "is_imputed" in inc:  # only bulk files say whether demand was imputed; their latest word wins
+            both = inc.index.intersection(state.index)
+            state.loc[both, "is_imputed"] = inc.loc[both, "is_imputed"].to_numpy()
         if s.kind == "api":
             state.loc[common, "source"] = "api"
         else:
@@ -151,8 +162,10 @@ def replay(sources: list[Source]) -> tuple[pd.DataFrame, pd.DataFrame]:
         if len(fresh):
             add = inc.loc[fresh, VALUE_COLS].copy()
             add["source"], add["first_seen"], add["last_updated"] = s.kind, t, t
+            add["is_imputed"] = inc.loc[fresh, "is_imputed"].to_numpy() if "is_imputed" in inc else False
             state = pd.concat([state, add]) if len(state) else add
     state = state.sort_index()
+    state["is_imputed"] = state["is_imputed"].astype(bool)
     state.index.name = "period_utc"
     rev = pd.concat(revs, ignore_index=True) if revs else pd.DataFrame(columns=REV_COLS)
     return state, rev[REV_COLS]
@@ -162,7 +175,7 @@ def to_hourly(state: pd.DataFrame) -> pd.DataFrame:
     h = state.reset_index()
     h["period_local"] = to_local(h.period_utc)
     h["operating_date"] = operating_date(h.period_utc)
-    cols = ["period_utc", "period_local", "operating_date"] + VALUE_COLS + ["source", "first_seen", "last_updated"]
+    cols = ["period_utc", "period_local", "operating_date", "demand_mwh", "is_imputed", "isone_forecast_archived_mwh", "source", "first_seen", "last_updated"]
     return h[cols]
 
 
