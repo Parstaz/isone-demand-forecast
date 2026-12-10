@@ -7,7 +7,7 @@ import pytest
 
 from src import forecast_task as task
 from src.clean import parse_bulk_extract
-from src.models import LightGBMModel, MSTLModel, SeasonalNaive
+from src.models import FEATURE_SETS, NEW_FEATURES, LightGBMModel, MSTLModel, SeasonalNaive, features
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -52,7 +52,8 @@ def perturbations(s, D):
 MODELS = {
     "seasonal_naive": lambda s: SeasonalNaive(),
     "mstl": lambda s: MSTLModel(),
-    "lightgbm": lambda s: LightGBMModel(s, pd.Series(False, index=s.index), first_origin=dt.date(2018, 1, 16), rounds=60),
+    "lightgbm_v1": lambda s: LightGBMModel(s, pd.Series(False, index=s.index), first_origin=dt.date(2018, 1, 16), rounds=60, feature_set="v1"),
+    "lightgbm_v2": lambda s: LightGBMModel(s, pd.Series(False, index=s.index), first_origin=dt.date(2018, 1, 16), rounds=60, feature_set="v2"),
 }
 
 
@@ -67,7 +68,44 @@ def test_no_leakage(name, D):
         assert np.array_equal(f.to_numpy(), base.to_numpy()), f"{name}: forecast changed when data after the cutoff was {kind}"
 
 
-@pytest.mark.parametrize("name", ["mstl", "lightgbm"])
+@pytest.mark.parametrize("D", [dt.date(2019, 3, 10), dt.date(2019, 3, 9), dt.date(2019, 5, 20)])  # origin on a DST day, before one, ordinary
+def test_every_feature_ignores_data_after_cutoff(D):
+    """Feature-level leakage check, covering every feature in every set (incl. the partial-day and target-aligned ones)."""
+    s = synthetic()
+    targets = task.target_periods(D)
+    base = features(task.available(s, D), D, targets)
+    assert list(base.columns) == FEATURE_SETS["v2"] and set(FEATURE_SETS["v1"]) <= set(base.columns)
+    assert base[NEW_FEATURES].notna().all().all(), "new features must be populated, or the check below is vacuous"
+    for kind, p in perturbations(s, D).items():
+        # pass the FULL perturbed series: the truncation inside forecast_task.available() is what's being tested
+        f = features(task.available(p, D), D, targets)
+        pd.testing.assert_frame_equal(f, base, check_exact=True, obj=f"features with data after cutoff {kind}")
+
+
+def test_partial_day_features_use_day_D_up_to_cutoff():
+    """Other side of the boundary: the new day-D features do respond to the last available hour (08:00 ET on D)."""
+    s, D = synthetic(), dt.date(2019, 5, 20)
+    targets = task.target_periods(D)
+    base = features(task.available(s, D), D, targets)
+    p = s.copy(); p[task.cutoff(D)] += 3000
+    f = features(task.available(p, D), D, targets)
+    changed = [c for c in NEW_FEATURES if not np.array_equal(f[c].to_numpy(), base[c].to_numpy())]
+    assert changed == ["dpart_mean", "dpart_ratio_Dm7", "dpart_ratio_Dm1", "last_minus_Dm7"]
+
+
+def test_target_aligned_lags_are_same_weekday_as_target():
+    s, D = synthetic(), dt.date(2019, 5, 20)
+    targets = task.target_periods(D)
+    f = features(task.available(s, D), D, targets)
+    for k in (7, 14):
+        src = task.shift_local(targets, k)
+        weekday = lambda p: (p - pd.Timedelta(hours=1)).tz_convert(task.TZ).weekday  # weekday of the operating day
+        assert (weekday(src) == weekday(targets)).all()
+        assert np.array_equal(f[f"lag_T{k}"].to_numpy(), s.reindex(src).to_numpy())
+        assert ((targets - src) == pd.Timedelta(days=k)).all()  # no DST change in May: exactly k*24 h earlier
+
+
+@pytest.mark.parametrize("name", ["mstl", "lightgbm_v1", "lightgbm_v2"])
 def test_last_available_hour_is_used(name):
     """Sanity check on the other side of the boundary: the hour AT the cutoff does reach the model."""
     s, D = synthetic(), dt.date(2019, 5, 20)
@@ -78,7 +116,7 @@ def test_last_available_hour_is_used(name):
 
 def test_lightgbm_is_deterministic():
     s, D = synthetic(), dt.date(2019, 5, 20)
-    a, b = (task.forecast(MODELS["lightgbm"](s), s, D) for _ in range(2))
+    a, b = (task.forecast(MODELS["lightgbm_v2"](s), s, D) for _ in range(2))
     assert np.array_equal(a.to_numpy(), b.to_numpy())
 
 

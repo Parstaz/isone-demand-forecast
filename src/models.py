@@ -41,12 +41,39 @@ _HOL = set(USFederalHolidayCalendar().holidays("2010-01-01", "2035-12-31").date)
 FEATURES = ["lag_D1", "lag_D7", "lag_D14", "dm1_mean", "dm1_max", "dm1_min", "last_value", "mean_last24",
             "hour", "weekday", "month", "doy_sin", "doy_cos", "holiday", "day_before_holiday", "day_after_holiday",
             "dst", "hours_from_origin"]
+# Day 2.5 additions (chosen on the development period only; see README):
+#   lag_T7 / lag_T14: same local hour 7 / 14 days before the TARGET day (= D-6 / D-13), i.e. same weekday as the target.
+#   partial day D (hours of operating day D ending at or before the 08:00 ET cutoff):
+#     dpart_mean, dpart_ratio_Dm7 / dpart_ratio_Dm1 (mean of those hours / mean of the same local hours on D-7 / D-1),
+#     last_minus_Dm7 (last available hour minus the same local hour on D-7).
+NEW_FEATURES = ["lag_T7", "lag_T14", "dpart_mean", "dpart_ratio_Dm7", "dpart_ratio_Dm1", "last_minus_Dm7"]
+FEATURE_SETS = {"v1": FEATURES, "v2": FEATURES + NEW_FEATURES}
+FEATURE_SET = "v2"  # default for live; chosen on the development period (2019-2021): v2 better on MAPE, MAE and peak error
+
+
+def _ratio_to_same_hours(avail: pd.Series, hours: pd.Series, days: int) -> float:
+    ref = avail.reindex(shift_local(hours.index, days)).to_numpy()
+    ok = ~np.isnan(hours.to_numpy()) & ~np.isnan(ref)
+    return float(hours.to_numpy()[ok].mean() / ref[ok].mean()) if ok.any() else np.nan
 
 
 def features(avail: pd.Series, D: dt.date, targets: pd.DatetimeIndex) -> pd.DataFrame:
-    """Features for the target hours of origin D, from available data only. D-k = k days before the origin day."""
+    """All features (v1 + v2) for the target hours of origin D, from available data only.
+    lag_Dk = same local hour k days before the ORIGIN day D; lag_Tk = k days before the TARGET day D+1."""
     n = len(targets)
     f = {}
+    for k in (7, 14):
+        f[f"lag_T{k}"] = avail.reindex(shift_local(targets, k)).to_numpy()
+    part = avail.loc[operating_day_periods(D)[0]:]  # hours of D up to the cutoff (avail already ends there)
+    f["dpart_mean"] = np.full(n, part.mean() if part.notna().any() else np.nan)
+    f["dpart_ratio_Dm7"] = np.full(n, _ratio_to_same_hours(avail, part, 7))
+    f["dpart_ratio_Dm1"] = np.full(n, _ratio_to_same_hours(avail, part, 1))
+    lastv = avail.dropna()
+    if len(lastv):
+        ref = avail.reindex(shift_local(lastv.index[-1:], 7)).iloc[0]
+        f["last_minus_Dm7"] = np.full(n, lastv.iloc[-1] - ref)
+    else:
+        f["last_minus_Dm7"] = np.full(n, np.nan)
     for k in (1, 7, 14):  # same local hour on D-k; the target day is D+1, so that is (1 + k) days back
         f[f"lag_D{k}"] = avail.reindex(shift_local(targets, 1 + k)).to_numpy()
     dm1 = avail.reindex(operating_day_periods(D - dt.timedelta(days=1))).to_numpy()
@@ -69,7 +96,7 @@ def features(avail: pd.Series, D: dt.date, targets: pd.DatetimeIndex) -> pd.Data
     f["day_after_holiday"] = np.full(n, int(tday - dt.timedelta(days=1) in _HOL))
     f["dst"] = np.array([int(x.dst() != pd.Timedelta(0)) for x in loc])
     f["hours_from_origin"] = ((targets - origin(D)) / pd.Timedelta(hours=1)).to_numpy()
-    return pd.DataFrame(f, index=targets)[FEATURES]
+    return pd.DataFrame(f, index=targets)[FEATURE_SETS["v2"]]
 
 
 PARAMS = {"objective": "l1", "learning_rate": 0.05, "num_leaves": 31, "min_data_in_leaf": 50, "feature_fraction": 0.9,
@@ -82,16 +109,19 @@ class LightGBMModel:
     """One global model; retrained on the 1st of every month on all origins whose target day ended before that date."""
     name = "lightgbm"
 
-    def __init__(self, series: pd.Series, imputed: pd.Series, first_origin=dt.date(2015, 7, 16), params=None, rounds=ROUNDS):
+    def __init__(self, series: pd.Series, imputed: pd.Series, first_origin=dt.date(2015, 7, 16), params=None, rounds=ROUNDS,
+                 feature_set: str | None = None):
         self.series, self.imputed = series, imputed  # full series: only ever sliced through forecast_task.available()
         self.first_origin = first_origin
+        self.feature_set = feature_set or FEATURE_SET
+        self.cols = FEATURE_SETS[self.feature_set]
         self.params, self.rounds = {**PARAMS, **(params or {})}, rounds
         self.boosters: dict[dt.date, lgb.Booster] = {}
         self._feat: dict[dt.date, pd.DataFrame] = {}
 
     def _features_for(self, D):
         if D not in self._feat:
-            self._feat[D] = features(available(self.series, D), D, target_periods(D))
+            self._feat[D] = features(available(self.series, D), D, target_periods(D))[self.cols]
         return self._feat[D]
 
     @staticmethod
@@ -109,7 +139,7 @@ class LightGBMModel:
             X.append(fx[keep]); y.append(lab[keep])
             D += dt.timedelta(days=1)
         X, y = pd.concat(X), pd.concat(y)
-        ds = lgb.Dataset(X.to_numpy(dtype=float), y.to_numpy(dtype=float), feature_name=FEATURES, free_raw_data=True)
+        ds = lgb.Dataset(X.to_numpy(dtype=float), y.to_numpy(dtype=float), feature_name=self.cols, free_raw_data=True)
         b = lgb.train(self.params, ds, num_boost_round=self.rounds)
         self.boosters[R] = b
         return b
@@ -117,5 +147,5 @@ class LightGBMModel:
     def predict(self, avail, D, targets):
         R = self.retrain_date(D)
         b = self.boosters[R] if R in self.boosters else self.train(R)
-        return b.predict(features(avail, D, targets).to_numpy(dtype=float))
+        return b.predict(features(avail, D, targets)[self.cols].to_numpy(dtype=float))
 

@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 from . import forecast_task as task
-from .models import PARAMS, ROUNDS, LightGBMModel, MSTLModel, SeasonalNaive
+from .models import FEATURE_SET, FEATURE_SETS, PARAMS, ROUNDS, LightGBMModel, MSTLModel, SeasonalNaive
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "data" / "backtest"
@@ -86,10 +86,11 @@ def run(origins, series, imputed, archived, lgb_params=None, lgb_rounds=ROUNDS, 
     if "mstl" in models:
         t = time.time()
         parts.append(to_long("mstl", origins, run_mstl(series, origins))); timing["mstl"] = time.time() - t
-    if "lightgbm" in models:
-        t = time.time(); m = LightGBMModel(series, imputed, params=lgb_params, rounds=lgb_rounds)
-        parts.append(to_long(m.name, origins, [task.forecast(m, series, D) for D in origins]))
-        timing["lightgbm"] = time.time() - t; timing["lightgbm_retrains"] = len(m.boosters)
+    for name in [x for x in models if x.startswith("lightgbm")]:  # "lightgbm" = default feature set, "lightgbm_v1"/"lightgbm_v2" explicit
+        fs = name.split("_", 1)[1] if "_" in name else None
+        t = time.time(); m = LightGBMModel(series, imputed, params=lgb_params, rounds=lgb_rounds, feature_set=fs)
+        parts.append(to_long(name, origins, [task.forecast(m, series, D) for D in origins]))
+        timing[name] = time.time() - t; timing[name + "_retrains"] = len(m.boosters)
     tp = pd.concat([pd.DataFrame({"origin_date": D, "period_utc": task.target_periods(D)}) for D in origins], ignore_index=True)
     parts.append(tp.assign(model=ARCHIVED, forecast=archived.reindex(tp.period_utc).to_numpy()))
     f = pd.concat(parts, ignore_index=True)
@@ -161,7 +162,8 @@ def plot_week(f, path):
     fig, ax = plt.subplots(figsize=(13, 5), dpi=120)
     a = wk[wk.model == "seasonal_naive"].sort_values("period_local")
     ax.plot(a.period_local, a.actual, color="black", lw=2.2, label="actual (EIA adjusted demand)")
-    styles = {"seasonal_naive": ("#9e9e9e", "--"), "mstl": ("#1f77b4", "-"), "lightgbm": ("#d62728", "-"), ARCHIVED: ("#2ca02c", ":")}
+    styles = {"seasonal_naive": ("#9e9e9e", "--"), "mstl": ("#1f77b4", "-"), "lightgbm_v1": ("#ff9896", "-"),
+              "lightgbm_v2": ("#d62728", "-"), ARCHIVED: ("#2ca02c", ":")}
     for m, (c, ls) in styles.items():
         x = wk[wk.model == m].sort_values("period_local")
         ax.plot(x.period_local, x.forecast, color=c, ls=ls, lw=1.4, label=ARCHIVED_LABEL if m == ARCHIVED else m)
@@ -179,13 +181,14 @@ def main(argv):
         rounds = params.pop("rounds", ROUNDS)
         origins = list(pd.date_range(FIRST_ORIGIN, DEV_END - dt.timedelta(days=1)).date)
         t0 = time.time()
-        f, timing = run(origins, series, imputed, archived, lgb_params=params, lgb_rounds=rounds, models=("seasonal_naive", "lightgbm"))
+        lgbs = tuple(params.pop("models", ["lightgbm"]))
+        f, timing = run(origins, series, imputed, archived, lgb_params=params, lgb_rounds=rounds, models=("seasonal_naive",) + lgbs)
         r = metrics(f)["dev"]
         print(f"DEV {params} rounds={rounds}: {time.time() - t0:.0f}s"); print(table(r))
         return
     origins = list(pd.date_range(FIRST_ORIGIN, last - dt.timedelta(days=1)).date)
     t0 = time.time()
-    f, timing = run(origins, series, imputed, archived)
+    f, timing = run(origins, series, imputed, archived, models=("seasonal_naive", "mstl", "lightgbm_v1", "lightgbm_v2"))
     total = time.time() - t0
     OUT.mkdir(parents=True, exist_ok=True)
     f.to_parquet(OUT / "forecasts.parquet", index=False)
@@ -197,6 +200,7 @@ def main(argv):
             "origin": "10:00 America/New_York on D; target = operating day D+1; demand available through hour ending 08:00 ET on D",
             "scoring": "imputed hours excluded; only hours where every model and the archived forecast have a value",
             "isone_archived": ARCHIVED_LABEL, "lightgbm_params": {**PARAMS, "rounds": ROUNDS},
+            "lightgbm_feature_sets": FEATURE_SETS, "live_feature_set": FEATURE_SET,
             "runtime_s": {k: round(v, 1) if isinstance(v, float) else v for k, v in timing.items()} | {"total": round(total, 1)},
             "sample_week_start": week}
     json.dump({"meta": meta, **r}, open(OUT / "metrics.json", "w"), indent=1, default=str)
