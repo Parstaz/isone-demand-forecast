@@ -9,7 +9,7 @@ import json
 import numpy as np
 import pandas as pd
 
-from .clean import CLEAN, TZ, load_sources
+from .clean import CLEAN, TZ, load_sources, read_hourly
 
 
 def gaps(present: pd.DatetimeIndex, start, end) -> list[dict]:
@@ -91,6 +91,6 @@ def _short(r: dict) -> dict:
 
 if __name__ == "__main__":
     CLEAN.mkdir(parents=True, exist_ok=True)
-    r = quality(pd.read_parquet(CLEAN / "hourly.parquet"))
+    r = quality(read_hourly())
     json.dump(r, open(CLEAN / "quality.json", "w"), indent=1, default=str)
     print(json.dumps(_short(r), indent=1, default=str))

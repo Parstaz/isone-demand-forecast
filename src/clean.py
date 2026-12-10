@@ -78,15 +78,19 @@ def parse_bulk_extract(path: Path) -> pd.DataFrame:
 
 
 def parse_api_pages(paths: list[Path]) -> pd.DataFrame:
+    return parse_api_bodies([gzip.decompress(p.read_bytes()) for p in sorted(paths)], name=sorted(paths)[0].name)
+
+
+def parse_api_bodies(bodies: list[bytes], name: str = "api") -> pd.DataFrame:
     rows = []
-    for p in sorted(paths):
-        rows += json.loads(gzip.decompress(p.read_bytes()))["response"]["data"]
+    for b in bodies:
+        rows += json.loads(b)["response"]["data"]
     d = pd.DataFrame(rows, columns=["period", "respondent", "type", "value"])
     d = d[d["type"].isin(API_TYPES)]
     d["period_utc"] = pd.to_datetime(d["period"], format="%Y-%m-%dT%H").dt.tz_localize("UTC")
     d["value"] = pd.to_numeric(d["value"], errors="raise").astype(float)
     if d.duplicated(["period_utc", "type"]).any():
-        raise ValueError(f"duplicate (period, type) rows in API pull {paths[0].name}")
+        raise ValueError(f"duplicate (period, type) rows in API pull {name}")
     w = d.pivot(index="period_utc", columns="type", values="value").rename(columns=API_TYPES).reset_index()
     for c in VALUE_COLS:
         if c not in w:
@@ -119,14 +123,23 @@ def load_sources() -> list[Source]:
 REV_COLS = ["period_utc", "column", "old_value", "new_value", "kind", "old_source", "new_source", "pulled_at_utc", "source_name"]
 
 
-def replay(sources: list[Source]) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Apply sources in order. Returns (state indexed by period_utc, revisions)."""
+def empty_state() -> pd.DataFrame:
     state = pd.DataFrame(columns=VALUE_COLS + ["source", "first_seen", "last_updated"],
                          index=pd.DatetimeIndex([], tz="UTC", name="period_utc"))
     state = state.astype({c: float for c in VALUE_COLS} | {"source": object})
     state["is_imputed"] = pd.Series(dtype=bool)
     state["first_seen"] = pd.Series(dtype="datetime64[us, UTC]")
     state["last_updated"] = pd.Series(dtype="datetime64[us, UTC]")
+    return state
+
+
+def state_from_hourly(h: pd.DataFrame) -> pd.DataFrame:
+    return h.set_index("period_utc").drop(columns=["period_local", "operating_date"])
+
+
+def replay(sources: list[Source], state: pd.DataFrame | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Apply sources in order on top of `state` (empty if None). Returns (state indexed by period_utc, revisions)."""
+    state = empty_state() if state is None else state.copy()
     revs = []
     for s in sources:
         inc = s.data.set_index("period_utc")
@@ -179,17 +192,74 @@ def to_hourly(state: pd.DataFrame) -> pd.DataFrame:
     return h[cols]
 
 
-def build() -> tuple[pd.DataFrame, pd.DataFrame]:
+# ---------------------------------------------------------------- storage: monthly partitions
+# hourly/YYYY-MM.parquet by operating month; revisions/YYYY-MM.parquet by pull month. The live tick rewrites only the
+# partitions it changed, so git history grows by a small file per tick instead of the whole table.
+def _read_dir(d: Path) -> pd.DataFrame | None:
+    files = sorted(d.glob("*.parquet"))
+    return pd.concat([pd.read_parquet(f) for f in files], ignore_index=True) if files else None
+
+
+def read_hourly(clean_dir: Path = CLEAN) -> pd.DataFrame:
+    h = _read_dir(clean_dir / "hourly")
+    if h is None:
+        raise FileNotFoundError(f"no partitions in {clean_dir / 'hourly'}")
+    return h.sort_values("period_utc").reset_index(drop=True)
+
+
+def read_revisions(clean_dir: Path = CLEAN) -> pd.DataFrame:
+    r = _read_dir(clean_dir / "revisions")
+    return pd.DataFrame(columns=REV_COLS) if r is None else r
+
+
+def _write_if_changed(df: pd.DataFrame, path: Path) -> bool:
+    if path.exists():
+        old = pd.read_parquet(path)
+        if old.shape == df.shape and old.reset_index(drop=True).equals(df.reset_index(drop=True)):
+            return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(path, index=False)
+    return True
+
+
+def write_hourly(hourly: pd.DataFrame, clean_dir: Path = CLEAN) -> list[Path]:
+    """Write monthly partitions; returns the files actually changed."""
+    month = pd.to_datetime(hourly.operating_date).dt.strftime("%Y-%m")
+    return [p for m, g in hourly.groupby(month) if _write_if_changed(g.reset_index(drop=True), p := clean_dir / "hourly" / f"{m}.parquet")]
+
+
+def append_revisions(rev: pd.DataFrame, clean_dir: Path = CLEAN) -> list[Path]:
+    if rev.empty:
+        return []
+    out = []
+    month = pd.to_datetime(rev.pulled_at_utc, utc=True).dt.strftime("%Y-%m")
+    for m, g in rev.groupby(month):
+        p = clean_dir / "revisions" / f"{m}.parquet"
+        old = pd.read_parquet(p) if p.exists() else None
+        new = g if old is None else pd.concat([old, g], ignore_index=True)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        new.reset_index(drop=True).to_parquet(p, index=False)
+        out.append(p)
+    return out
+
+
+def build(force: bool = False) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Bootstrap the clean table by replaying data/raw. Once the live tick runs, the partitioned table holds intraday
+    revisions that are not in data/raw, so a rebuild would lose them: refuse unless force=True."""
+    if (CLEAN / "hourly").exists() and not force:
+        raise SystemExit("data/clean/hourly/ exists; the live table is the record. Use --force to rebuild from raw.")
     sources = load_sources()
     if not sources:
         raise SystemExit("no raw sources: run `python -m src.ingest bulk` and `python -m src.ingest api` first")
     state, rev = replay(sources)
     hourly = to_hourly(state)
-    CLEAN.mkdir(parents=True, exist_ok=True)
-    hourly.to_parquet(CLEAN / "hourly.parquet", index=False)
-    rev.to_parquet(CLEAN / "revisions.parquet", index=False)
-    print(f"{len(sources)} sources replayed -> hourly.parquet {len(hourly)} rows "
-          f"({hourly.period_utc.min()} .. {hourly.period_utc.max()}), revisions.parquet {len(rev)} rows")
+    for d in ("hourly", "revisions"):
+        for f in (CLEAN / d).glob("*.parquet"):
+            f.unlink()
+    write_hourly(hourly)
+    append_revisions(rev)
+    print(f"{len(sources)} sources replayed -> data/clean/hourly/ {len(hourly)} rows "
+          f"({hourly.period_utc.min()} .. {hourly.period_utc.max()}), revisions {len(rev)} rows")
     print("source of rows:", hourly.source.value_counts().to_dict())
     if len(rev):
         print("revisions by kind/column:\n", rev.groupby(["kind", "column", "old_source", "new_source"]).size().to_string())
@@ -197,4 +267,5 @@ def build() -> tuple[pd.DataFrame, pd.DataFrame]:
 
 
 if __name__ == "__main__":
-    build()
+    import sys
+    build(force="--force" in sys.argv)

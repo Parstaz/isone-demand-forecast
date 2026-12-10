@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 
 from . import forecast_task as task
+from .clean import read_hourly
 from .models import FEATURE_SET, FEATURE_SETS, PARAMS, ROUNDS, LightGBMModel, MSTLModel, SeasonalNaive
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,7 +35,7 @@ SEASON = {12: "winter", 1: "winter", 2: "winter", 3: "spring", 4: "spring", 5: "
 
 
 def load():
-    h = pd.read_parquet(ROOT / "data" / "clean" / "hourly.parquet")
+    h = read_hourly()
     s = h.set_index("period_utc")
     return s.demand_mwh.sort_index(), s.is_imputed.sort_index(), s.isone_forecast_archived_mwh.sort_index()
 

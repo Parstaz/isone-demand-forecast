@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from src.backtest import DEV_END, last_full_day
-from src.clean import BULK_TIME, CLEAN, TZ
+from src.clean import BULK_TIME, TZ, read_hourly
 from src.ingest import BULK_DIR, read_manifest
 
 COL = "Net Generation (MW) from Pumped Storage"
@@ -38,7 +38,7 @@ def pumped_storage() -> pd.Series:
 
 
 def main():
-    h = pd.read_parquet(CLEAN / "hourly.parquet").set_index("period_utc")
+    h = read_hourly().set_index("period_utc")
     last = last_full_day(h.demand_mwh)
     t = h[(h.operating_date > DEV_END) & (h.operating_date <= last) & ~h.is_imputed].copy()
     t = t.dropna(subset=["demand_mwh", "isone_forecast_archived_mwh"])
