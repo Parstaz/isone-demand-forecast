@@ -216,3 +216,25 @@ def test_no_benchmark_logged_after_1700(tmp_path):
     assert [json.loads(x)["operating_date"] for x in log] == ["2026-01-15"]
     tick.run(w.ctx(now + pd.Timedelta(minutes=30)))
     assert len((tmp_path / "state" / "no_benchmark.jsonl").read_text().splitlines()) == 1
+
+
+def test_commit_and_push_skips_missing_paths(tmp_path, monkeypatch):
+    """Regression: `git add` exits 128 on a missing pathspec (e.g. scores/ before the first day is scored)."""
+    import subprocess
+    repo = tmp_path / "repo"
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+    for k, v in (("user.name", "t"), ("user.email", "t@example.com")):
+        subprocess.run(["git", "-C", str(repo), "config", k, v], check=True)
+    (repo / "README").write_text("x")
+    subprocess.run(["git", "-C", str(repo), "add", "README"], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "init"], check=True)
+    subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", str(remote)], check=True)
+    subprocess.run(["git", "-C", str(repo), "push", "-q", "-u", "origin", "main"], check=True)
+    (repo / "forecasts" / "live").mkdir(parents=True)
+    (repo / "forecasts" / "live" / "2026-01-16.parquet").write_bytes(b"f")
+    monkeypatch.setattr(tick, "ROOT", repo)
+    tick.commit_and_push(["forecast: 2026-01-16 made 09:12 ET"])
+    log = subprocess.run(["git", "-C", str(remote), "log", "--format=%s", "main"], capture_output=True, text=True).stdout
+    assert log.splitlines()[0] == "forecast: 2026-01-16 made 09:12 ET"

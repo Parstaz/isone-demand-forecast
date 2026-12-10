@@ -324,7 +324,8 @@ def git(*args, check=True) -> subprocess.CompletedProcess:
 
 
 def commit_and_push(actions: list[str]) -> None:
-    git("add", "--", *COMMIT_PATHS)
+    paths = [p for p in COMMIT_PATHS if (ROOT / p).exists()]  # git add fails on a pathspec that doesn't exist yet
+    git("add", "--", *paths)
     if not git("diff", "--cached", "--quiet", check=False).returncode:
         print("nothing to commit")
         return
