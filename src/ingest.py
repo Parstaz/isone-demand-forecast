@@ -200,14 +200,23 @@ def write_pages(bodies: list[bytes], out_dir: Path, prefix: str) -> list[Path]:
     return paths
 
 
-def pull_api(days: int = 45, types=("D", "DF"), out_dir: Path = API_DIR, start: str | None = None, get=None, now=None) -> list[Path]:
+def fetch_api(days: int = 45, types=("D", "DF"), start: str | None = None, get=None, now=None) -> list[bytes]:
+    """All pages of a trailing-window pull, in memory (nothing written). Raises IncompletePull if anything is missing."""
     now = now or utcnow()
     if start is None:
         start = (now - dt.timedelta(days=days)).strftime("%Y-%m-%dT%H")
     params = {"api_key": api_key(), "frequency": "hourly", "data[0]": "value", "facets[respondent][]": BA,
               "facets[type][]": list(types), "start": start,
               "sort[0][column]": "period", "sort[0][direction]": "asc", "sort[1][column]": "type", "sort[1][direction]": "asc"}
-    bodies = fetch_pages(params, get=get)
+    return fetch_pages(params, get=get)
+
+
+def pull_api(days: int = 45, types=("D", "DF"), out_dir: Path = API_DIR, start: str | None = None, get=None, now=None) -> list[Path]:
+    """Fetch, then save every page unchanged (gzip) under out_dir. Writes nothing unless the pull is complete."""
+    now = now or utcnow()
+    if start is None:
+        start = (now - dt.timedelta(days=days)).strftime("%Y-%m-%dT%H")
+    bodies = fetch_api(types=types, start=start, get=get, now=now)
     prefix = f"isne_{'-'.join(types)}_{stamp(now)}"
     paths = write_pages(bodies, out_dir, prefix)
     n = sum(len(json.loads(b)["response"]["data"]) for b in bodies)

@@ -83,7 +83,7 @@ def features(avail: pd.Series, D: dt.date, targets: pd.DatetimeIndex) -> pd.Data
     f["dm1_min"] = np.full(n, dm1[ok].min() if ok.any() else np.nan)
     last = avail.dropna()
     f["last_value"] = np.full(n, last.iloc[-1] if len(last) else np.nan)
-    f["mean_last24"] = np.full(n, avail.iloc[-24:].mean())
+    f["mean_last24"] = np.full(n, last.iloc[-24:].mean() if len(last) else np.nan)  # last 24 AVAILABLE hours
     loc = targets.tz_convert(TZ)
     tday = D + dt.timedelta(days=1)
     f["hour"] = (loc - pd.Timedelta(hours=1)).hour.to_numpy()  # local hour the interval starts in, 0..23
