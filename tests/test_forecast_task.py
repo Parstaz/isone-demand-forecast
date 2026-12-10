@@ -99,7 +99,7 @@ def test_target_aligned_lags_are_same_weekday_as_target():
     f = features(task.available(s, D), D, targets)
     for k in (7, 14):
         src = task.shift_local(targets, k)
-        weekday = lambda p: (p - pd.Timedelta(hours=1)).tz_convert(task.TZ).weekday  # weekday of the operating day
+        weekday = lambda p: (p - pd.Timedelta(hours=1)).tz_convert(task.TZ).day_of_week  # weekday of the operating day
         assert (weekday(src) == weekday(targets)).all()
         assert np.array_equal(f[f"lag_T{k}"].to_numpy(), s.reindex(src).to_numpy())
         assert ((targets - src) == pd.Timedelta(days=k)).all()  # no DST change in May: exactly k*24 h earlier
