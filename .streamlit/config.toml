@@ -1,0 +1,19 @@
+# Light and dark mode come from Streamlit's theme config only: no custom CSS anywhere in the app.
+# The viewer's system setting (or Streamlit's settings menu) picks which one is shown.
+# chartCategoricalColors keeps each series the same colour in both modes.
+[theme.light]
+primaryColor = "#1f5fa8"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f3f5f8"
+textColor = "#1c2430"
+chartCategoricalColors = ["#1f5fa8", "#d1495b", "#2e9e6b", "#8a8f98", "#e39b2d"]
+
+[theme.dark]
+primaryColor = "#6aa6ec"
+backgroundColor = "#0f1419"
+secondaryBackgroundColor = "#1a2129"
+textColor = "#e6e9ee"
+chartCategoricalColors = ["#6aa6ec", "#ff7a8a", "#5fd39c", "#a4aab4", "#f2b75b"]
+
+[server]
+headless = true
