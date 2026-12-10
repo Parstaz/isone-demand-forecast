@@ -235,6 +235,6 @@ def test_commit_and_push_skips_missing_paths(tmp_path, monkeypatch):
     (repo / "forecasts" / "live").mkdir(parents=True)
     (repo / "forecasts" / "live" / "2026-01-16.parquet").write_bytes(b"f")
     monkeypatch.setattr(tick, "ROOT", repo)
-    tick.commit_and_push(["forecast: 2026-01-16 made 09:12 ET"])
+    tick.commit_and_push(["ingest: +1 hours, 0 value updates", "forecast: 2026-01-16 made 09:12 ET"])
     log = subprocess.run(["git", "-C", str(remote), "log", "--format=%s", "main"], capture_output=True, text=True).stdout
-    assert log.splitlines()[0] == "forecast: 2026-01-16 made 09:12 ET"
+    assert log.splitlines()[0] == "forecast: 2026-01-16 made 09:12 ET (+1 more)"

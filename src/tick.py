@@ -329,7 +329,9 @@ def commit_and_push(actions: list[str]) -> None:
     if not git("diff", "--cached", "--quiet", check=False).returncode:
         print("nothing to commit")
         return
-    subject = actions[0] if len(actions) == 1 else f"tick: {len(actions)} actions"
+    order = ("forecast:", "isone:", "score:", "retrain:", "no benchmark:", "ingest:")
+    lead = min(actions, key=lambda a: next((i for i, p in enumerate(order) if a.startswith(p)), len(order)))
+    subject = lead if len(actions) == 1 else f"{lead} (+{len(actions) - 1} more)"
     body = "\n".join(f"- {a}" for a in actions)
     git("commit", "-m", subject, "-m", body)
     for attempt in (1, 2):
