@@ -1,9 +1,9 @@
 import datetime as dt
-from pathlib import Path
 
 import pandas as pd
 import pytest
 
+from src import config
 from src import forecast_task as task
 from src.backtest import load
 from src.models import LightGBMModel, MSTLModel, SeasonalNaive
@@ -16,7 +16,7 @@ MODELS = ["seasonal_naive", "mstl", "lightgbm_v1", "lightgbm_v2"]
 @pytest.fixture(scope="module")
 def setup():
     series, imputed, _ = load()
-    expected = pd.read_parquet(Path(__file__).resolve().parents[1] / "data" / "backtest" / "forecasts.parquet")
+    expected = pd.read_parquet(config.BACKTEST_DIR / "forecasts.parquet")
     models = {
         "seasonal_naive": SeasonalNaive(),
         "mstl": MSTLModel(),
