@@ -1,14 +1,13 @@
 name: tick
 
-# The primary trigger is an external scheduler (cron-job.org) calling the workflow_dispatch API.
-# GitHub's own schedule fired only 11-21 % of the time in our measurements, so it is only a backup.
+# cron-job.org calls workflow_dispatch; GitHub's schedule is unreliable, so only a backup
 on:
   workflow_dispatch:
   schedule:
     - cron: "*/30 * * * *"
 
 concurrency:
-  group: tick          # never two ticks at once; a new trigger waits for the running one
+  group: tick
   cancel-in-progress: false
 
 permissions:
@@ -19,10 +18,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
