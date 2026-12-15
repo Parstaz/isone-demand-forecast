@@ -120,7 +120,7 @@ uv venv -p 3.12 .venv
 uv pip install -p .venv -r requirements-dev.txt    # pipeline + app + tests; requirements.txt alone for production
 echo 'EIA_API_KEY=your-key' > .env                 # gitignored
 
-.venv/bin/python -m pytest -q                      # all tests, incl. byte-identical backtest check: ~1.5 min
+.venv/bin/python -m pytest -q                      # all tests: ~1.5 min. Incl. backtest reproduction: LightGBM and naive byte-identical on macOS and Linux, MSTL within 1e-9 relative
 .venv/bin/ruff check . && .venv/bin/ruff format --check .   # lint: ~1 s
 .venv/bin/python -m src.quality                    # data/clean/quality.json: ~2 s
 .venv/bin/python -m src.backtest                   # data/backtest/*: ~16 min (944 s)
