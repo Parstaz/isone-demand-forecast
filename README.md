@@ -74,8 +74,15 @@ Full results, by year and by season, are in `data/backtest/metrics.json`.
 
 ## Live status
 
-- Live since 2026-12-09. The first live forecast is for 2026-12-10.
-- Dashboard: **[app link: TBD]**
+- Live operation began 2026-12-12 (first on-time forecast: 2026-12-13).
+- Forecasts for 2026-12-10 to 2026-12-12 were made after the 10:00 ET deadline during scheduler setup. They are marked `late` and excluded from scoring.
+
+On-time scored days so far (from `scores/daily.parquet`; a day is scored once all its demand is published and 24 h have passed since it ended):
+
+| Operating day | LightGBM MAPE % | Naive MAPE % | ISO-NE (frozen copy) MAPE % | Hours scored | Imputed hours skipped | Flags |
+|---|---:|---:|---:|---:|---:|---|
+| 2026-12-13 | 4.20 | 5.97 | 3.04 | 24 | 0 | none (`late`, `reduced_inputs`, `no_benchmark` all false) |
+
 - Latest forecasts: `forecasts/live/`. Scores: `scores/daily.parquet`. Last tick: `state/status.json`.
 
 ## Architecture
@@ -123,8 +130,8 @@ echo 'EIA_API_KEY=your-key' > .env                 # gitignored
 ```
 
 Rebuilding the data from scratch is possible but should not be needed: the committed data is the record.
-`python -m src.ingest bulk` re-downloads the bulk files. Its time depends on EIA's servers and was not measured.
-`python -m src.clean --force` rebuilds `data/clean/` from `data/raw/`.
+`python -m src.ingest bulk` re-downloads the bulk files. **Warning: overwrites the live data table; don't run on main.**
+`python -m src.clean --force` rebuilds `data/clean/` from `data/raw/`. **Warning: overwrites the live data table; don't run on main.**
 It would drop revisions that ticks saw between daily snapshots, so it refuses to run without `--force`.
 
 ## Limitations

@@ -16,7 +16,7 @@ One entry per decision: what was decided, why, and when. Dates come from the git
 
 ### L1 objective for LightGBM (2026-12-08)
 - **What:** LightGBM trains on absolute error (`objective: l1`).
-- **Why:** the forecasts are scored on MAE and MAPE, which are absolute-error measures. L1 is also less sensitive to rare extreme hours than squared error.
+- **Why:** four LightGBM settings were compared on the development period (2019–2021) only; all were within 0.1 MAPE points; L1 was best on MAPE, MAE and peak error.
 
 ### Lag fix after the first test results (2026-12-09)
 - **What:** added weekly lags aligned to the target day (D-6, D-13) and features from day D up to 08:00 ET (feature set `v2`).
