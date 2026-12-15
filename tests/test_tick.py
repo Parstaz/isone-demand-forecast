@@ -21,12 +21,23 @@ def truth(start, end):
     idx = pd.date_range(start, end, freq="h", tz="UTC", name="period_utc")
     k = np.arange(len(idx))
     rng = np.random.default_rng(0)
-    d = 14000 + 2000 * np.sin(2 * np.pi * (k - 9) / 24) + 800 * np.sin(2 * np.pi * k / 168) + rng.normal(0, 150, len(idx))
-    return pd.DataFrame({"period_utc": idx, "demand_mwh": d.round(), "isone_forecast_archived_mwh": (d + rng.normal(0, 300, len(idx))).round()})
+    d = (
+        14000
+        + 2000 * np.sin(2 * np.pi * (k - 9) / 24)
+        + 800 * np.sin(2 * np.pi * k / 168)
+        + rng.normal(0, 150, len(idx))
+    )
+    return pd.DataFrame(
+        {
+            "period_utc": idx,
+            "demand_mwh": d.round(),
+            "isone_forecast_archived_mwh": (d + rng.normal(0, 300, len(idx))).round(),
+        }
+    )
 
 
 class World:
-    """A fake EIA: demand published up to `demand_until`, DF for every hour of every day up to `df_until`."""
+    """Fake EIA: D up to `demand_until`, DF up to `df_until`."""
 
     def __init__(self, tmp: Path, start: str, now: pd.Timestamp, history_days=70):
         self.root = tmp
@@ -48,7 +59,9 @@ class World:
             if r.period_utc <= self.demand_until and pd.notna(r.demand_mwh):
                 rows.append({"period": p, "respondent": "ISNE", "type": "D", "value": str(int(r.demand_mwh))})
             if r.period_utc <= self.df_until:
-                rows.append({"period": p, "respondent": "ISNE", "type": "DF", "value": str(int(r.isone_forecast_archived_mwh))})
+                rows.append(
+                    {"period": p, "respondent": "ISNE", "type": "DF", "value": str(int(r.isone_forecast_archived_mwh))}
+                )
         return [json.dumps({"response": {"total": len(rows), "data": rows}}).encode()]
 
     def ctx(self, now):
@@ -59,7 +72,6 @@ def snapshot(root: Path) -> dict:
     return {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
 
 
-# ---------------------------------------------------------------- idempotency + never overwrite
 def test_second_tick_changes_nothing(tmp_path):
     now = et("2026-01-15 09:15")
     w = World(tmp_path, "2026-01-01", now)
@@ -70,7 +82,7 @@ def test_second_tick_changes_nothing(tmp_path):
     before = snapshot(tmp_path)
     assert tick.run(w.ctx(now)) == []
     assert snapshot(tmp_path) == before
-    assert w.calls == [45, 2]  # 45-day snapshot only on the first tick of the day
+    assert w.calls == [45, 2]  # snapshot only on the day's first tick
 
 
 def test_existing_forecast_and_capture_are_never_overwritten(tmp_path):
@@ -88,31 +100,33 @@ def test_existing_forecast_and_capture_are_never_overwritten(tmp_path):
         tick.write_exclusive(pd.DataFrame({"x": [1]}), live)
 
 
-# ---------------------------------------------------------------- deadlines in Eastern time
-@pytest.mark.parametrize("local,data_ok,expected", [
-    ("2026-01-15 08:59", True, (False, False, False)),
-    ("2026-01-15 09:00", True, (True, False, False)),
-    ("2026-01-15 09:39", False, (False, False, False)),
-    ("2026-01-15 09:40", False, (True, True, False)),
-    ("2026-01-15 09:59", True, (True, False, False)),
-    ("2026-01-15 10:00", True, (True, False, True)),
-    ("2026-07-15 09:00", True, (True, False, False)),
-    ("2026-07-15 09:40", False, (True, True, False)),
-    ("2026-07-15 10:00", False, (True, True, True)),
-])
+@pytest.mark.parametrize(
+    "local,data_ok,expected",
+    [
+        ("2026-01-15 08:59", True, (False, False, False)),
+        ("2026-01-15 09:00", True, (True, False, False)),
+        ("2026-01-15 09:39", False, (False, False, False)),
+        ("2026-01-15 09:40", False, (True, True, False)),
+        ("2026-01-15 09:59", True, (True, False, False)),
+        ("2026-01-15 10:00", True, (True, False, True)),
+        ("2026-07-15 09:00", True, (True, False, False)),
+        ("2026-07-15 09:40", False, (True, True, False)),
+        ("2026-07-15 10:00", False, (True, True, True)),
+    ],
+)
 def test_deadlines_use_eastern_time_winter_and_summer(local, data_ok, expected):
     assert tick.forecast_decision(et(local), data_ok) == expected
 
 
 def test_deadline_utc_differs_between_winter_and_summer():
     assert tick.forecast_decision(pd.Timestamp("2026-01-15T14:30Z"), True)[2] is False  # 09:30 EST
-    assert tick.forecast_decision(pd.Timestamp("2026-07-15T14:30Z"), True)[2] is True   # 10:30 EDT
+    assert tick.forecast_decision(pd.Timestamp("2026-07-15T14:30Z"), True)[2] is True  # 10:30 EDT
 
 
 def test_reduced_inputs_when_data_through_0800_is_missing(tmp_path):
     now = et("2026-01-15 09:45")
     w = World(tmp_path, "2026-01-01", now)
-    w.demand_until = task.cutoff(dt.date(2026, 1, 15)) - pd.Timedelta(hours=3)  # data only through 05:00 ET
+    w.demand_until = task.cutoff(dt.date(2026, 1, 15)) - pd.Timedelta(hours=3)
     tick.run(w.ctx(now))
     f = pd.read_parquet(tmp_path / "forecasts" / "live" / "2026-01-16.parquet")
     assert f.reduced_inputs.all() and not f.late.any()
@@ -127,7 +141,6 @@ def test_waits_before_0940_when_data_missing(tmp_path):
     assert not (tmp_path / "forecasts" / "live" / "2026-01-16.parquet").exists()
 
 
-# ---------------------------------------------------------------- DST
 @pytest.mark.parametrize("origin,hours", [("2026-03-07 09:15", 23), ("2026-10-31 09:15", 25)])
 def test_dst_days_produce_23_or_25_hours(tmp_path, origin, hours):
     now = et(origin)
@@ -139,12 +152,22 @@ def test_dst_days_produce_23_or_25_hours(tmp_path, origin, hours):
     assert f.forecast_mwh.notna().all()
 
 
-# ---------------------------------------------------------------- scoring
 def _forecast_file(root, day, late=False, reduced=False):
     periods = task.operating_day_periods(day)
-    rows = [pd.DataFrame({"model": m, "target_date": day, "period_utc": periods, "forecast_mwh": 14000.0,
-                          "created_at_utc": pd.Timestamp("2026-01-01", tz="UTC"), "reduced_inputs": reduced, "late": late})
-            for m in ("lightgbm", "seasonal_naive")]
+    rows = [
+        pd.DataFrame(
+            {
+                "model": m,
+                "target_date": day,
+                "period_utc": periods,
+                "forecast_mwh": 14000.0,
+                "created_at_utc": pd.Timestamp("2026-01-01", tz="UTC"),
+                "reduced_inputs": reduced,
+                "late": late,
+            }
+        )
+        for m in ("lightgbm", "seasonal_naive")
+    ]
     tick.write_exclusive(pd.concat(rows, ignore_index=True), root / "forecasts" / "live" / f"{day}.parquet")
 
 
@@ -174,11 +197,11 @@ def test_scoring_skips_imputed_hours_and_incomplete_days(tmp_path):
     h = read_hourly(clean)
     p16 = task.operating_day_periods(dt.date(2026, 1, 16))
     p17 = task.operating_day_periods(dt.date(2026, 1, 17))
-    h.loc[h.period_utc.isin(p16[:3]), "is_imputed"] = True        # 3 imputed hours on the 16th
-    h.loc[h.period_utc.isin(p16[:3]), "demand_mwh"] = 1.0           # absurd values: would wreck MAPE if scored
+    h.loc[h.period_utc.isin(p16[:3]), "is_imputed"] = True
+    h.loc[h.period_utc.isin(p16[:3]), "demand_mwh"] = 1.0  # would wreck MAPE if scored
     write_hourly(h, clean)
     w.t.loc[w.t.period_utc.isin(p16[:3]), "demand_mwh"] = 1.0
-    w.t.loc[w.t.period_utc == p17[5], "demand_mwh"] = np.nan        # the 17th stays incomplete
+    w.t.loc[w.t.period_utc == p17[5], "demand_mwh"] = np.nan
     h.loc[h.period_utc == p17[5], "demand_mwh"] = np.nan
     write_hourly(h, clean)
     _forecast_file(tmp_path, dt.date(2026, 1, 16))
@@ -200,7 +223,7 @@ def test_days_are_never_rescored(tmp_path):
 
 
 def test_not_scored_until_24h_after_day_end(tmp_path):
-    now = et("2026-01-17 23:30")  # the 16th ended at 00:00 on the 17th: only 23.5 h ago
+    now = et("2026-01-17 23:30")  # the 16th ended 23.5 h ago
     w = World(tmp_path, "2026-01-01", now)
     _forecast_file(tmp_path, dt.date(2026, 1, 16))
     tick.run(w.ctx(now))
@@ -210,7 +233,7 @@ def test_not_scored_until_24h_after_day_end(tmp_path):
 def test_no_benchmark_logged_after_1700(tmp_path):
     now = et("2026-01-15 17:05")
     w = World(tmp_path, "2026-01-01", now)
-    w.df_until = task.operating_day_periods(dt.date(2026, 1, 14))[-1]  # today's DF never published
+    w.df_until = task.operating_day_periods(dt.date(2026, 1, 14))[-1]
     tick.run(w.ctx(now))
     log = (tmp_path / "state" / "no_benchmark.jsonl").read_text().splitlines()
     assert [json.loads(x)["operating_date"] for x in log] == ["2026-01-15"]
@@ -219,8 +242,9 @@ def test_no_benchmark_logged_after_1700(tmp_path):
 
 
 def test_commit_and_push_skips_missing_paths(tmp_path, monkeypatch):
-    """Regression: `git add` exits 128 on a missing pathspec (e.g. scores/ before the first day is scored)."""
+    """Regression: git add exits 128 on a missing pathspec."""
     import subprocess
+
     repo = tmp_path / "repo"
     remote = tmp_path / "remote.git"
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
@@ -236,5 +260,7 @@ def test_commit_and_push_skips_missing_paths(tmp_path, monkeypatch):
     (repo / "forecasts" / "live" / "2026-01-16.parquet").write_bytes(b"f")
     monkeypatch.setattr(tick, "ROOT", repo)
     tick.commit_and_push(["ingest: +1 hours, 0 value updates", "forecast: 2026-01-16 made 09:12 ET"])
-    log = subprocess.run(["git", "-C", str(remote), "log", "--format=%s", "main"], capture_output=True, text=True).stdout
+    log = subprocess.run(
+        ["git", "-C", str(remote), "log", "--format=%s", "main"], check=True, capture_output=True, text=True
+    ).stdout
     assert log.splitlines()[0] == "forecast: 2026-01-16 made 09:12 ET (+1 more)"

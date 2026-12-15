@@ -1,22 +1,3 @@
-"""The live loop: one idempotent tick that does whatever is due and nothing else.
-
-    python -m src.tick                 # real run: EIA API, then git commit + push if anything changed
-    python -m src.tick --no-git        # same, without committing
-    python -m src.tick --now 2026-12-12T14:05Z --no-git   # pretend it is another time (testing)
-
-Steps, in order (all times America/New_York; D = today's local date):
-  ingest   every tick: pull the last 2 days of D and DF and apply them to the clean table and revision log.
-           First tick of an operating day: the 45-day re-pull instead, saved as that day's single raw snapshot.
-  retrain  first tick of a month: train LightGBM on all data before the 1st; save models/lightgbm_YYYY-MM.txt + hash.
-  capture  from 08:30, once EIA has every DF hour of today: freeze ISO-NE's forecast to forecasts/isone/{D}.parquet.
-           No capture by 17:00 -> the day is logged as "no benchmark".
-  forecast from 09:00, if forecasts/live/{D+1}.parquet doesn't exist: forecast with data through 08:00 if present;
-           otherwise wait until 09:40 and then use the latest data (reduced_inputs=True). From 10:00: late=True.
-  score    days whose actual demand is complete and that ended >= 24 h ago, not yet scored: append to
-           scores/daily.parquet. Late forecasts are recorded but not scored; imputed hours are skipped.
-Forecast and capture files are written with exclusive create: an existing file is never overwritten.
-A second tick with no new data changes no file.
-"""
 from __future__ import annotations
 
 import argparse
@@ -27,38 +8,65 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
 
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
 
+from . import config
 from . import forecast_task as task
-from .clean import Source, append_revisions, parse_api_bodies, read_hourly, replay, state_from_hourly, to_hourly, write_hourly
+from .clean import (
+    Source,
+    append_revisions,
+    parse_api_bodies,
+    read_hourly,
+    replay,
+    state_from_hourly,
+    to_hourly,
+    write_hourly,
+)
+from .config import (
+    API_DIR,
+    CAPTURE_FROM,
+    CLEAN_DIR,
+    FORECAST_FROM,
+    FORECASTS_DIR,
+    LATE_FROM,
+    LGB_FEATURE_SET,
+    LGB_FIRST_ORIGIN_OFFSET,
+    LGB_PARAMS,
+    LGB_ROUNDS,
+    MODELS_DIR,
+    NO_BENCHMARK_FROM,
+    REDUCED_INPUTS_FROM,
+    ROOT,
+    SCORE_DELAY,
+    SCORES_DIR,
+    SNAPSHOT_DAYS,
+    STATE_DIR,
+    TICK_COMMIT_PATHS,
+    TICK_PULL_DAYS,
+    TZ,
+)
 from .ingest import fetch_api, stamp, write_pages
-from .models import FEATURE_SET, FEATURE_SETS, PARAMS, ROUNDS, LightGBMModel, SeasonalNaive, features
-
-ROOT = Path(__file__).resolve().parents[1]
-TZ = task.TZ
-SNAPSHOT_DAYS, TICK_DAYS = 45, 2
-T_CAPTURE, T_FORECAST, T_REDUCED, T_LATE, T_NO_BENCHMARK = dt.time(8, 30), dt.time(9, 0), dt.time(9, 40), dt.time(10, 0), dt.time(17, 0)
-COMMIT_PATHS = ["data/clean", "data/raw/api", "forecasts", "scores", "models", "state"]
+from .models import FEATURE_SETS, LightGBMModel, SeasonalNaive, features
 
 
 @dataclass
 class Ctx:
     root: Path
-    now: pd.Timestamp                                       # UTC
-    fetch: Callable[[int, pd.Timestamp], list[bytes]]       # (days, now) -> raw page bodies
+    now: pd.Timestamp  # UTC
+    fetch: Callable[[int, pd.Timestamp], list[bytes]]  # (days, now) -> raw page bodies
     git_sha: str = "unknown"
-    lgb_rounds: int = ROUNDS
+    lgb_rounds: int = LGB_ROUNDS
     actions: list[str] = field(default_factory=list)
     changed: list[Path] = field(default_factory=list)
 
-    def p(self, *parts) -> Path:
-        return self.root.joinpath(*parts)
+    def p(self, base: Path, *parts) -> Path:
+        return self.root.joinpath(base.relative_to(config.ROOT), *parts)  # tests run with another root
 
     @property
     def now_et(self) -> pd.Timestamp:
@@ -75,7 +83,7 @@ def _sha256(path_or_bytes) -> str:
 
 
 def write_exclusive(df: pd.DataFrame, path: Path) -> None:
-    """Write a parquet file only if it does not exist yet (raises FileExistsError otherwise)."""
+    """Write a parquet file; raises FileExistsError if it already exists."""
     buf = io.BytesIO()
     df.to_parquet(buf, index=False)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -84,11 +92,12 @@ def write_exclusive(df: pd.DataFrame, path: Path) -> None:
 
 
 def hhmm(ts: pd.Timestamp) -> str:
+    """Eastern wall-clock time for log lines."""
     return ts.tz_convert(TZ).strftime("%H:%M ET")
 
 
-# ---------------------------------------------------------------- ingest
 def snapshot_dates(api_dir: Path) -> set[dt.date]:
+    """Local dates that already have a raw API snapshot."""
     out = set()
     for p in api_dir.glob("isne_D-DF_*_p000.json.gz"):
         ts = pd.Timestamp(p.name.split("_")[2])
@@ -97,19 +106,22 @@ def snapshot_dates(api_dir: Path) -> set[dt.date]:
 
 
 def step_ingest(c: Ctx) -> pd.DataFrame:
-    api_dir = c.p("data", "raw", "api")
+    """Pull recent D and DF into the clean table; the day's first tick also saves a raw snapshot."""
+    api_dir = c.p(API_DIR)
     first_of_day = c.today not in snapshot_dates(api_dir)
-    days = SNAPSHOT_DAYS if first_of_day else TICK_DAYS
-    bodies = c.fetch(days, c.now)  # raises (and writes nothing) if incomplete
+    days = SNAPSHOT_DAYS if first_of_day else TICK_PULL_DAYS
+    bodies = c.fetch(days, c.now)
     name = f"isne_D-DF_{stamp(c.now.to_pydatetime())}"
     if first_of_day:
         c.changed += write_pages(bodies, api_dir, name)
-        c.actions.append(f"ingest: {c.today} 45-day snapshot")
-    h = read_hourly(c.p("data", "clean"))
+        c.actions.append(f"ingest: {c.today} {SNAPSHOT_DAYS}-day snapshot")
+    h = read_hourly(c.p(CLEAN_DIR))
     state = state_from_hourly(h)
-    new_state, rev = replay([Source("api", name if first_of_day else f"tick_{name}", c.now, parse_api_bodies(bodies, name))], state)
+    new_state, rev = replay(
+        [Source("api", name if first_of_day else f"tick_{name}", c.now, parse_api_bodies(bodies, name))], state
+    )
     new_h = to_hourly(new_state)
-    files = write_hourly(new_h, c.p("data", "clean")) + append_revisions(rev, c.p("data", "clean"))
+    files = write_hourly(new_h, c.p(CLEAN_DIR)) + append_revisions(rev, c.p(CLEAN_DIR))
     if files:
         c.changed += files
         added = len(new_state) - len(state)
@@ -121,7 +133,6 @@ def step_ingest(c: Ctx) -> pd.DataFrame:
     return new_h
 
 
-# ---------------------------------------------------------------- retrain
 class LiveLightGBM:
     name = "lightgbm"
 
@@ -136,47 +147,67 @@ class LiveLightGBM:
 
 
 def model_path(c: Ctx, month_start: dt.date) -> Path:
-    return c.p("models", f"lightgbm_{month_start:%Y-%m}.txt")
+    """Saved LightGBM model for the month starting `month_start`."""
+    return c.p(MODELS_DIR, f"lightgbm_{month_start:%Y-%m}.txt")
 
 
 def step_retrain(c: Ctx, h: pd.DataFrame) -> None:
+    """Train and save this month's model if it does not exist yet."""
     R = c.today.replace(day=1)
     path = model_path(c, R)
     if path.exists():
         return
     s = h.set_index("period_utc")
-    first_origin = min(h.operating_date) + dt.timedelta(days=15)  # same as the backtest (2015-07-16 on the real data)
-    m = LightGBMModel(s.demand_mwh, s.is_imputed, first_origin=first_origin, rounds=c.lgb_rounds, feature_set=FEATURE_SET)
+    first_origin = min(h.operating_date) + LGB_FIRST_ORIGIN_OFFSET  # = backtest's on real data
+    m = LightGBMModel(
+        s.demand_mwh, s.is_imputed, first_origin=first_origin, rounds=c.lgb_rounds, feature_set=LGB_FEATURE_SET
+    )
     b = m.train(R)
     text = b.model_to_string().encode()
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "xb") as fh:
         fh.write(text)
-    manifest = c.p("models", "manifest.jsonl")
-    entry = {"file": path.name, "sha256": _sha256(text), "retrain_date": str(R), "trained_at_utc": c.now.isoformat(),
-             "trained_on": f"origins {first_origin}..{R - dt.timedelta(days=2)} (target days before {R})",
-             "feature_set": FEATURE_SET, "features": FEATURE_SETS[FEATURE_SET], "params": PARAMS, "rounds": c.lgb_rounds,
-             "git_sha": c.git_sha}
+    manifest = c.p(MODELS_DIR, "manifest.jsonl")
+    entry = {
+        "file": path.name,
+        "sha256": _sha256(text),
+        "retrain_date": str(R),
+        "trained_at_utc": c.now.isoformat(),
+        "trained_on": f"origins {first_origin}..{R - dt.timedelta(days=2)} (target days before {R})",
+        "feature_set": LGB_FEATURE_SET,
+        "features": FEATURE_SETS[LGB_FEATURE_SET],
+        "params": LGB_PARAMS,
+        "rounds": c.lgb_rounds,
+        "git_sha": c.git_sha,
+    }
     with open(manifest, "a") as fh:
         fh.write(json.dumps(entry) + "\n")
     c.changed += [path, manifest]
     c.actions.append(f"retrain: model {R:%Y-%m}")
 
 
-# ---------------------------------------------------------------- ISO-NE capture
 def step_capture(c: Ctx, h: pd.DataFrame) -> None:
+    """Freeze today's ISO-NE forecast once complete, or log a day without one."""
     D, t = c.today, c.now_et.time()
-    path = c.p("forecasts", "isone", f"{D}.parquet")
-    if path.exists() or t < T_CAPTURE:
+    path = c.p(FORECASTS_DIR, "isone", f"{D}.parquet")
+    if path.exists() or t < CAPTURE_FROM:
         return
-    if t >= T_NO_BENCHMARK:
-        log = c.p("state", "no_benchmark.jsonl")
+    if t >= NO_BENCHMARK_FROM:
+        log = c.p(STATE_DIR, "no_benchmark.jsonl")
         logged = {json.loads(x)["operating_date"] for x in log.read_text().splitlines()} if log.exists() else set()
         if str(D) not in logged:
             log.parent.mkdir(parents=True, exist_ok=True)
             with open(log, "a") as fh:
-                fh.write(json.dumps({"operating_date": str(D), "logged_at_utc": c.now.isoformat(),
-                                     "reason": "no complete ISO-NE DF captured by 17:00 ET"}) + "\n")
+                fh.write(
+                    json.dumps(
+                        {
+                            "operating_date": str(D),
+                            "logged_at_utc": c.now.isoformat(),
+                            "reason": f"no complete ISO-NE DF captured by {NO_BENCHMARK_FROM:%H:%M} ET",
+                        }
+                    )
+                    + "\n"
+                )
             c.changed.append(log)
             c.actions.append(f"no benchmark: {D}")
         return
@@ -184,31 +215,38 @@ def step_capture(c: Ctx, h: pd.DataFrame) -> None:
     df = h.set_index("period_utc").isone_forecast_archived_mwh.reindex(periods)
     if df.isna().any():
         return
-    out = pd.DataFrame({"operating_date": D, "period_utc": periods, "period_local": periods.tz_convert(TZ),
-                        "isone_forecast_mwh": df.to_numpy(), "captured_at_utc": c.now})
+    out = pd.DataFrame(
+        {
+            "operating_date": D,
+            "period_utc": periods,
+            "period_local": periods.tz_convert(TZ),
+            "isone_forecast_mwh": df.to_numpy(),
+            "captured_at_utc": c.now,
+        }
+    )
     write_exclusive(out, path)
     c.changed.append(path)
     c.actions.append(f"isone: {D} captured {hhmm(c.now)}")
 
 
-# ---------------------------------------------------------------- forecast
 def forecast_decision(now_utc: pd.Timestamp, data_through_cutoff: bool) -> tuple[bool, bool, bool]:
-    """(make_forecast, reduced_inputs, late) for the forecast of tomorrow, by Eastern wall-clock time."""
+    """(make_forecast, reduced_inputs, late) for tomorrow's forecast, by Eastern wall-clock time."""
     t = now_utc.tz_convert(TZ).time()
-    if t < T_FORECAST:
+    if t < FORECAST_FROM:
         return False, False, False
-    late = t >= T_LATE
+    late = t >= LATE_FROM
     if data_through_cutoff:
         return True, False, late
-    if t >= T_REDUCED:
+    if t >= REDUCED_INPUTS_FROM:
         return True, True, late
     return False, False, False
 
 
 def step_forecast(c: Ctx, h: pd.DataFrame) -> None:
+    """Forecast tomorrow once, if due."""
     D = c.today
     target = D + dt.timedelta(days=1)
-    path = c.p("forecasts", "live", f"{target}.parquet")
+    path = c.p(FORECASTS_DIR, "live", f"{target}.parquet")
     if path.exists():
         return
     series = h.set_index("period_utc").demand_mwh
@@ -224,67 +262,134 @@ def step_forecast(c: Ctx, h: pd.DataFrame) -> None:
     parts = []
     for model, file, sha in ((SeasonalNaive(), "", ""), (lgbm, mpath.name, lgbm.sha256)):
         f = task.forecast(model, series, D)
-        parts.append(pd.DataFrame({"model": model.name, "target_date": target, "origin_date": D, "period_utc": f.index,
-                                   "period_local": f.index.tz_convert(TZ), "forecast_mwh": f.to_numpy(),
-                                   "created_at_utc": c.now, "data_through_utc": data_through, "reduced_inputs": reduced,
-                                   "late": late, "git_sha": c.git_sha, "model_file": file, "model_sha256": sha}))
+        parts.append(
+            pd.DataFrame(
+                {
+                    "model": model.name,
+                    "target_date": target,
+                    "origin_date": D,
+                    "period_utc": f.index,
+                    "period_local": f.index.tz_convert(TZ),
+                    "forecast_mwh": f.to_numpy(),
+                    "created_at_utc": c.now,
+                    "data_through_utc": data_through,
+                    "reduced_inputs": reduced,
+                    "late": late,
+                    "git_sha": c.git_sha,
+                    "model_file": file,
+                    "model_sha256": sha,
+                }
+            )
+        )
     out = pd.concat(parts, ignore_index=True)
     if out.forecast_mwh.isna().any():
         raise RuntimeError(f"forecast for {target} has missing values")
     write_exclusive(out, path)
     c.changed.append(path)
-    c.actions.append(f"forecast: {target} made {hhmm(c.now)}" + (" (reduced inputs)" if reduced else "") + (" (LATE)" if late else ""))
+    c.actions.append(
+        f"forecast: {target} made {hhmm(c.now)}"
+        + (" (reduced inputs)" if reduced else "")
+        + (" (LATE)" if late else "")
+    )
 
 
-# ---------------------------------------------------------------- score
-SCORE_COLS = ["operating_date", "model", "scored", "mape_pct", "mae_mwh", "peak_error_mwh", "hours_scored",
-              "hours_imputed_skipped", "reduced_inputs", "late", "no_benchmark", "forecast_made_at_utc", "scored_at_utc"]
+SCORE_COLS = [
+    "operating_date",
+    "model",
+    "scored",
+    "mape_pct",
+    "mae_mwh",
+    "peak_error_mwh",
+    "hours_scored",
+    "hours_imputed_skipped",
+    "reduced_inputs",
+    "late",
+    "no_benchmark",
+    "forecast_made_at_utc",
+    "scored_at_utc",
+]
 
 
 def _metrics(f: np.ndarray, a: np.ndarray) -> dict:
     if len(a) == 0:
         return {"mape_pct": np.nan, "mae_mwh": np.nan, "peak_error_mwh": np.nan}
     e = f - a
-    return {"mape_pct": float(np.mean(100 * np.abs(e) / a)), "mae_mwh": float(np.mean(np.abs(e))),
-            "peak_error_mwh": float(abs(f.max() - a.max()))}
+    return {
+        "mape_pct": float(np.mean(100 * np.abs(e) / a)),
+        "mae_mwh": float(np.mean(np.abs(e))),
+        "peak_error_mwh": float(abs(f.max() - a.max())),
+    }
 
 
 def step_score(c: Ctx, h: pd.DataFrame) -> None:
-    path = c.p("scores", "daily.parquet")
+    """Score each finished, complete, not yet scored day; late forecasts are recorded unscored."""
+    path = c.p(SCORES_DIR, "daily.parquet")
     old = pd.read_parquet(path) if path.exists() else pd.DataFrame(columns=SCORE_COLS)
     done = set(old.operating_date.astype(str))
     hi = h.set_index("period_utc")
     rows = []
-    for fpath in sorted(c.p("forecasts", "live").glob("*.parquet")):
+    for fpath in sorted(c.p(FORECASTS_DIR, "live").glob("*.parquet")):
         X = dt.date.fromisoformat(fpath.stem)
         if str(X) in done:
             continue
         periods = task.operating_day_periods(X)
-        if c.now < periods[-1] + pd.Timedelta(hours=24):
+        if c.now < periods[-1] + SCORE_DELAY:
             continue
         actual = hi.demand_mwh.reindex(periods)
         if actual.isna().any():
-            continue  # actuals not complete yet
+            continue
         keep = ~hi.is_imputed.reindex(periods, fill_value=False).to_numpy()
         a = actual.to_numpy()[keep]
-        cap = c.p("forecasts", "isone", f"{X}.parquet")
+        cap = c.p(FORECASTS_DIR, "isone", f"{X}.parquet")
         no_bench = not cap.exists()
         fc = pd.read_parquet(fpath)
-        base = {"operating_date": str(X), "hours_scored": int(keep.sum()), "hours_imputed_skipped": int((~keep).sum()),
-                "no_benchmark": no_bench, "scored_at_utc": c.now}
+        base = {
+            "operating_date": str(X),
+            "hours_scored": int(keep.sum()),
+            "hours_imputed_skipped": int((~keep).sum()),
+            "no_benchmark": no_bench,
+            "scored_at_utc": c.now,
+        }
         for m, g in fc.groupby("model", sort=True):
             g = g.set_index("period_utc").reindex(periods)
             late = bool(g.late.iloc[0])
             met = _metrics(g.forecast_mwh.to_numpy()[keep], a) if not late else _metrics(np.array([]), np.array([]))
-            rows.append({**base, "model": m, "scored": not late, **met, "reduced_inputs": bool(g.reduced_inputs.iloc[0]),
-                         "late": late, "forecast_made_at_utc": g.created_at_utc.iloc[0]})
+            rows.append(
+                {
+                    **base,
+                    "model": m,
+                    "scored": not late,
+                    **met,
+                    "reduced_inputs": bool(g.reduced_inputs.iloc[0]),
+                    "late": late,
+                    "forecast_made_at_utc": g.created_at_utc.iloc[0],
+                }
+            )
         if no_bench:
-            rows.append({**base, "model": "isone", "scored": False, **_metrics(np.array([]), np.array([])),
-                         "reduced_inputs": False, "late": False, "forecast_made_at_utc": pd.NaT})
+            rows.append(
+                {
+                    **base,
+                    "model": "isone",
+                    "scored": False,
+                    **_metrics(np.array([]), np.array([])),
+                    "reduced_inputs": False,
+                    "late": False,
+                    "forecast_made_at_utc": pd.NaT,
+                }
+            )
         else:
             g = pd.read_parquet(cap).set_index("period_utc").reindex(periods)
-            rows.append({**base, "model": "isone", "scored": True, **_metrics(g.isone_forecast_mwh.to_numpy()[keep], a),
-                         "reduced_inputs": False, "late": False, "forecast_made_at_utc": g.captured_at_utc.iloc[0]})
+            rows.append(
+                {
+                    **base,
+                    "model": "isone",
+                    "scored": True,
+                    **_metrics(g.isone_forecast_mwh.to_numpy()[keep], a),
+                    "reduced_inputs": False,
+                    "late": False,
+                    "forecast_made_at_utc": g.captured_at_utc.iloc[0],
+                }
+            )
     if not rows:
         return
     new = pd.DataFrame(rows)[SCORE_COLS]
@@ -295,20 +400,24 @@ def step_score(c: Ctx, h: pd.DataFrame) -> None:
     c.actions.append("score: " + ", ".join(sorted(new.operating_date.unique())))
 
 
-# ---------------------------------------------------------------- status + git
 def write_status(c: Ctx, h: pd.DataFrame) -> None:
+    """Write state/status.json for the app."""
     d = h.dropna(subset=["demand_mwh"])
-    st = {"last_tick_with_changes_utc": c.now.isoformat(), "actions": c.actions,
-          "latest_demand_hour_utc": d.period_utc.max().isoformat(),
-          "latest_forecast_hour_utc": h.dropna(subset=["isone_forecast_archived_mwh"]).period_utc.max().isoformat(),
-          "git_sha": c.git_sha}
-    p = c.p("state", "status.json")
+    st = {
+        "last_tick_with_changes_utc": c.now.isoformat(),
+        "actions": c.actions,
+        "latest_demand_hour_utc": d.period_utc.max().isoformat(),
+        "latest_forecast_hour_utc": h.dropna(subset=["isone_forecast_archived_mwh"]).period_utc.max().isoformat(),
+        "git_sha": c.git_sha,
+    }
+    p = c.p(STATE_DIR, "status.json")
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(st, indent=1) + "\n")
     c.changed.append(p)
 
 
 def run(c: Ctx) -> list[str]:
+    """One idempotent tick; returns the actions taken."""
     h = step_ingest(c)
     step_retrain(c, h)
     step_capture(c, h)
@@ -320,11 +429,13 @@ def run(c: Ctx) -> list[str]:
 
 
 def git(*args, check=True) -> subprocess.CompletedProcess:
+    """Run git in the repo root."""
     return subprocess.run(["git", *args], cwd=ROOT, check=check, capture_output=True, text=True)
 
 
 def commit_and_push(actions: list[str]) -> None:
-    paths = [p for p in COMMIT_PATHS if (ROOT / p).exists()]  # git add fails on a pathspec that doesn't exist yet
+    """Commit tick outputs, then pull --rebase and push, with one retry."""
+    paths = [p for p in TICK_COMMIT_PATHS if (ROOT / p).exists()]  # git add fails on a missing pathspec
     git("add", "--", *paths)
     if not git("diff", "--cached", "--quiet", check=False).returncode:
         print("nothing to commit")
@@ -350,19 +461,23 @@ def commit_and_push(actions: list[str]) -> None:
 
 
 def current_sha() -> str:
+    """HEAD commit, or GITHUB_SHA if git is unavailable."""
     try:
         return git("rev-parse", "HEAD").stdout.strip()
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
         return os.environ.get("GITHUB_SHA", "unknown")
 
 
 def main(argv=None):
+    """CLI: run one tick, then commit and push unless --no-git."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-git", action="store_true")
     ap.add_argument("--now")
     a = ap.parse_args(argv)
     now = pd.Timestamp(a.now).tz_convert("UTC") if a.now else pd.Timestamp.now(tz="UTC").floor("s")
-    c = Ctx(root=ROOT, now=now, fetch=lambda days, n: fetch_api(days=days, now=n.to_pydatetime()), git_sha=current_sha())
+    c = Ctx(
+        root=ROOT, now=now, fetch=lambda days, n: fetch_api(days=days, now=n.to_pydatetime()), git_sha=current_sha()
+    )
     actions = run(c)
     print(f"tick {now.isoformat()} ({hhmm(now)}): " + ("; ".join(actions) if actions else "nothing due"))
     if actions and not a.no_git:

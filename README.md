@@ -1,121 +1,178 @@
 # isone-demand-forecast
 
-Day-ahead hourly electricity demand forecasting for ISO New England (EIA-930 respondent `ISNE`), using past demand only.
-**A research project, not an operational forecast.**
+Day-ahead hourly electricity demand forecasts for ISO New England, using past demand only.
+This is a research project, not an operational forecast.
 
 ## Problem
-Every day D, before 10:00 Eastern, forecast each hour of the next operating day D+1. That is 24 hours normally, 23 on the spring clock change and 25 on the fall one.
 
-Each forecast is then scored against actual demand. It is compared with a seasonal naive baseline, and with ISO-NE's own day-ahead forecast as captured that morning.
+Each day D, before 10:00 Eastern, the job forecasts every hour of the next operating day, D+1.
+That is 24 hours on most days, 23 on the spring clock change and 25 on the fall one.
 
-The forecast may use demand only for hours ending at or before 08:00 ET on D. That assumes a 2-hour publication delay, which is deliberately conservative.
+The forecast may use demand only for hours ending at or before 08:00 ET on D.
+That allows for a 2-hour publication delay.
+
+Each forecast is scored against actual demand.
+It is compared with a seasonal naive baseline and with ISO-NE's own day-ahead forecast.
+
+## Data sources
+
+All data is public and comes from the U.S. Energy Information Administration (EIA).
+
+- **EIA-930 Hourly Electric Grid Monitor**, respondent `ISNE` (ISO New England).
+  Source: U.S. Energy Information Administration, Form EIA-930.
+- **Bulk six-month BALANCE files** (from July 2015): `https://www.eia.gov/electricity/gridmonitor/sixMonthFiles/`.
+- **EIA API v2**, `electricity/rto/region-data`, series D (demand) and DF (ISO-NE's day-ahead forecast).
+  An API key is required. It is read from the `EIA_API_KEY` environment variable or from `.env`.
+
+The target is EIA's adjusted demand. It equals reported demand except for 8 hours that EIA imputed.
+Those hours are flagged and never scored.
+
+## Method
+
+- **Task.** Origin 10:00 ET on D. Data cutoff: the hour ending 08:00 ET on D. Target: every hour of D+1.
+  Every model gets the same truncated series (`src/forecast_task.py`), so none of them can see later data.
+  Tests check this for every model and every feature.
+- **Models.**
+  - Seasonal naive: the same local hour 7 days before the target.
+  - MSTL: daily and weekly seasonality, fitted on the last 8 weeks.
+  - LightGBM: one global model on lagged demand and calendar features, retrained on the 1st of each month.
+- **Backtest.** One origin per day from 2019-01-01.
+  Development period: targets 2019-01-02 to 2021-12-31, used for every choice.
+  Test period: targets from 2022-01-01, reported only.
+  Imputed hours are excluded. Every model is scored on the same hours.
+- **Live.** A tick job runs on GitHub Actions every 30 minutes, and more often in the forecast window.
+  It pulls new data, retrains monthly, saves a frozen copy of ISO-NE's forecast, forecasts tomorrow, and scores finished days.
+  Every forecast is committed to git before its day starts and is never overwritten.
+  The git history is therefore a public record of what was predicted, and when.
+
+The reasons behind these choices are in [docs/DECISIONS.md](docs/DECISIONS.md).
+
+## Backtest results
+
+Test period: targets 2022-01-01 to 2026-12-04 (1,799 days, 43,171 hours).
+
+| Model | MAPE % | MAE MWh | Daily peak error MWh | Skill vs naive (MAE) |
+|---|---:|---:|---:|---:|
+| ISO-NE (archived, may have been revised) | 2.64 | 323 | 218 | 77.0 % |
+| LightGBM (live model, v2 features) | 7.17 | 937 | 936 | 33.4 % |
+| LightGBM, original features (v1) | 7.29 | 952 | 938 | 32.3 % |
+| MSTL | 8.04 | 1,056 | 1,131 | 24.9 % |
+| Seasonal naive | 10.58 | 1,406 | 1,396 | 0 |
+
+| Test MAPE % by season | Winter | Spring | Summer | Fall |
+|---|---:|---:|---:|---:|
+| LightGBM (live model) | 6.02 | 7.26 | 9.20 | 6.10 |
+| MSTL | 6.61 | 8.05 | 10.10 | 7.26 |
+| Seasonal naive | 8.91 | 9.58 | 14.86 | 8.83 |
+| ISO-NE (archived) | 2.17 | 2.89 | 2.81 | 2.64 |
+
+![Test-period MAPE by season](docs/figures/mape_by_season.png)
+
+![Forecasts vs actual for the week of 2025-06-23](docs/figures/sample_week.png)
+
+Full results, by year and by season, are in `data/backtest/metrics.json`.
+
+## Live status
+
+- Live operation began 2026-12-12 (first on-time forecast: 2026-12-13).
+- Forecasts for 2026-12-10 to 2026-12-12 were made after the 10:00 ET deadline during scheduler setup. They are marked `late` and excluded from scoring.
+
+On-time scored days so far (from `scores/daily.parquet`; a day is scored once all its demand is published and 24 h have passed since it ended):
+
+| Operating day | LightGBM MAPE % | Naive MAPE % | ISO-NE (frozen copy) MAPE % | Hours scored | Imputed hours skipped | Flags |
+|---|---:|---:|---:|---:|---:|---|
+| 2026-12-13 | 4.20 | 5.97 | 3.04 | 24 | 0 | none (`late`, `reduced_inputs`, `no_benchmark` all false) |
+
+- Latest forecasts: `forecasts/live/`. Scores: `scores/daily.parquet`. Last tick: `state/status.json`.
 
 ## Architecture
+
 ```mermaid
 flowchart LR
   subgraph EIA["EIA-930"]
     API["API v2<br/>D + DF hourly"]
     BULK["six-month bulk CSVs"]
   end
-  CRON["cron-job.org<br/>every 10 min 09:00–09:50 ET<br/>every 30 min otherwise"] -->|workflow_dispatch| TICK
-  GHS["GitHub schedule<br/>(backup, every 30 min)"] --> TICK
+  CRON["cron-job.org<br/>workflow_dispatch"] --> TICK
+  GHS["GitHub schedule<br/>(backup)"] --> TICK
   subgraph GHA["GitHub Actions: tick.yml"]
     TICK["src/tick.py<br/>ingest → retrain → capture → forecast → score"]
   end
   API --> TICK
   BULK -.->|one-time backfill<br/>src/ingest.py| RAW
-  TICK --> RAW["data/raw/api<br/>1 snapshot / day"]
-  TICK --> CLEAN["data/clean<br/>hourly + revisions<br/>(monthly partitions)"]
-  TICK --> MODELS["models/<br/>lightgbm_YYYY-MM.txt + hash"]
+  TICK --> RAW["data/raw/api<br/>1 snapshot per day"]
+  TICK --> CLEAN["data/clean<br/>hourly + revisions<br/>monthly partitions"]
+  TICK --> MODELS["models/<br/>lightgbm_YYYY-MM.txt"]
   TICK --> LIVE["forecasts/live/{D+1}"]
   TICK --> ISO["forecasts/isone/{D}<br/>frozen ISO-NE copy"]
   TICK --> SCORES["scores/daily.parquet"]
   TICK -->|git commit + push| REPO[("this repo")]
-  REPO --> APP["Streamlit app.py<br/>reads small files only"]
+  REPO --> APP["Streamlit app.py"]
 ```
 
-## Data layers
-| Layer | Location | Rule |
-|---|---|---|
-| Raw | `data/raw/bulk/` | ISNE lines copied verbatim from each EIA-930 six-month BALANCE file. `manifest.jsonl` records the source file, Last-Modified time and sha256. A new extract is written only when the content changes. |
-| Raw | `data/raw/api/` | **Only one API snapshot per operating day**: the trailing 45-day re-pull made by that day's first tick. Pages are saved byte for byte (gzip). An incomplete pull writes nothing. |
-| One-off | `data/raw/api_target_check/`, `oneoff/` | A full-history API pull used once (2026-12-05) to choose the target, plus the pumped-storage check. **Nothing in `src/` reads them**, and a test enforces that. |
-| Clean | `data/clean/hourly/YYYY-MM.parquet` | One row per hour; see the column details below. API values override bulk values. Split by operating month so a tick rewrites only small files. |
-| Clean | `data/clean/revisions/YYYY-MM.parquet` | Every change, fill or drop of an existing value, with its old and new value and the pull time. Nothing is overwritten silently. |
-| Live | `forecasts/live/{D+1}.parquet` | Our forecasts (LightGBM and seasonal naive) for every hour of D+1. Each file records when it was made, what data it used, its flags, the git SHA and the model hash. **Never overwritten.** |
-| Live | `forecasts/isone/{D}.parquet` | ISO-NE's forecast for D, frozen the first time EIA has all of D's hours (from 08:30 ET). **Never overwritten.** |
-| Live | `scores/daily.parquet` | One row per (day, model): MAPE, MAE, peak error and flags. Appended only; a day is never rescored. |
-| Models | `models/lightgbm_YYYY-MM.txt` | Retrained on the first tick of each month on all data before the 1st. Old models are kept, and `manifest.jsonl` records each one's hash and settings. |
+## Reproduce
 
-**Columns of `data/clean/hourly/`:**
-- `period_utc`: the hour, in UTC, labelled by when it ends (as EIA gives it).
-- `period_local`: the same instant in America/New_York.
-- `operating_date`: the local date of (`period_utc` − 1 h).
-- `demand_mwh`: the target. This is EIA's adjusted demand, which is identical to the API's D.
-- `is_imputed`: True for the 8 hours where EIA estimated demand. They may be used as model inputs but are never scored.
-- `isone_forecast_archived_mwh`: EIA's archive of ISO-NE's forecast (DF). It can be revised after publication.
-- `source`, `first_seen`, `last_updated`: where each row came from and when it was first and last changed.
+Requires Python 3.12. On macOS, LightGBM also needs `brew install libomp`.
+Times are wall-clock times on an Apple Silicon laptop, except the tick (GitHub Actions).
 
-After go-live, the partitioned clean table is the record. `python -m src.clean` rebuilds it from raw only with `--force`, because a rebuild would lose the revisions seen between daily snapshots.
+```bash
+uv venv -p 3.12 .venv
+uv pip install -p .venv -r requirements-dev.txt    # pipeline + app + tests; requirements.txt alone for production
+echo 'EIA_API_KEY=your-key' > .env                 # gitignored
 
-## The tick, and why it works this way
-`src/tick.py` is a single idempotent job. Each run does only what is due, in Eastern time:
-1. **Ingest.** Pull the last 2 days of D and DF and update the clean table and revision log. The first tick of an operating day does the 45-day re-pull instead and saves it as the day's raw snapshot.
-2. **Retrain.** On the first tick of a month, train LightGBM on all data before the 1st, with the same settings and features as the backtest.
-3. **Capture ISO-NE.** From 08:30, once EIA has every DF hour for today, freeze a copy. If there is no capture by 17:00, the day is logged as "no benchmark".
-4. **Forecast tomorrow.** From 09:00, if no forecast for D+1 exists:
-   - If demand through 08:00 is published, forecast with it.
-   - Otherwise wait until 09:40, then forecast with the latest data and set `reduced_inputs=True`.
-   - Any forecast made at 10:00 or later is marked `late=True` and is never scored.
-5. **Score.** A day is scored once all its actual demand is published and 24 hours have passed since it ended. On-time LightGBM and naive forecasts and the frozen ISO-NE copy are scored; imputed hours are skipped.
-6. **Commit and push** any changed files, for example "forecast: 2026-12-12 made 09:12 ET". It pulls with rebase first and retries once on a conflict.
+.venv/bin/python -m pytest -q                      # all tests: ~1.5 min. Incl. backtest reproduction: LightGBM and naive byte-identical on macOS and Linux, MSTL within 1e-9 relative
+.venv/bin/ruff check . && .venv/bin/ruff format --check .   # lint: ~1 s
+.venv/bin/python -m src.quality                    # data/clean/quality.json: ~2 s
+.venv/bin/python -m src.backtest                   # data/backtest/*: ~16 min (944 s)
+.venv/bin/python -m src.figures                    # docs/figures/*.png from the backtest: ~2 s
+.venv/bin/python -m src.tick --no-git              # one live tick against the EIA API: ~40–70 s on Actions
+.venv/bin/streamlit run app.py                     # dashboard
+```
 
-Running the tick again with nothing new changes no file; a test checks this.
-
-**Why an external trigger:** while testing, GitHub's own `schedule:` trigger fired only **11–21 %** of the expected times, with gaps of up to 10.7 h. So the tick is triggered every 10 minutes through the 09:00–10:00 forecast window, and every 30 minutes otherwise, by cron-job.org calling the `workflow_dispatch` API. GitHub's schedule stays as a backup. A concurrency group makes sure two ticks never run at once.
-
-## Pre-registration via git history
-- Every live forecast is committed and pushed before the day it forecasts begins. It carries its creation time, the data it used, the git SHA and the model's sha256.
-- Forecast and capture files are created with exclusive-create and are never rewritten.
-- The repository history is therefore an auditable record of what was predicted and when. `git log -- forecasts/live/2026-12-12.parquet` shows exactly one commit.
-
-## Results (backtest)
-- **Origins:** daily, from 2019-01-01 to 2026-12-03.
-- **Development period** (targets 2019–2021): used for every choice.
-- **Test period** (targets 2022-01-01 to 2026-12-04): reported only. Imputed hours are excluded.
-
-| Test period | MAPE % | MAE MWh | Daily peak error MWh | Skill vs naive (MAE) |
-|---|---:|---:|---:|---:|
-| ISO-NE (archived, may have been revised) | 2.64 | 323 | 218 | 77.0 % |
-| **LightGBM (live model, v2 features)** | **7.17** | **937** | **936** | **33.4 %** |
-| LightGBM, original features (v1) | 7.29 | 952 | 938 | 32.3 % |
-| MSTL | 8.04 | 1,056 | 1,131 | 24.9 % |
-| Seasonal naive | 10.58 | 1,406 | 1,396 | 0 |
-
-LightGBM's MAPE by season: winter 6.0 %, spring 7.3 %, summer 9.2 % and fall 6.1 %. ISO-NE is at 2.2–2.9 % in every season. Full tables are in `data/backtest/metrics.json`, and the app shows them.
-
-**Note on the LightGBM features:** the feature set was changed *after* the first test results had been seen.
-- The original spec aligned the weekly lags to the origin day D (D-7, D-14), which falls on a different weekday from the target day D+1.
-- The fix adds lags aligned to the target day (D-6, D-13) and partial-day features from D up to 08:00 ET (`v2` in `src/models.py`).
-- v2 was chosen by comparing it with the old set on the development period only.
-- The test period was then run once for both sets, with no further tuning.
+Rebuilding the data from scratch is possible but should not be needed: the committed data is the record.
+`python -m src.ingest bulk` re-downloads the bulk files. **Warning: overwrites the live data table; don't run on main.**
+`python -m src.clean --force` rebuilds `data/clean/` from `data/raw/`. **Warning: overwrites the live data table; don't run on main.**
+It would drop revisions that ticks saw between daily snapshots, so it refuses to run without `--force`.
 
 ## Limitations
-- **Demand only, no weather.** This is the dominant limitation. LightGBM is about 4.5 MAPE points behind ISO-NE overall, and about 6.4 points behind in summer.
-- **ISO-NE's archived forecast can be revised.** EIA's archive is sometimes overwritten after publication, on the evening of the operating day. Backtest comparisons with ISO-NE therefore use a possibly revised forecast. The live scoreboard uses the frozen morning copy.
-- **An unexplained ISO-NE bias.** ISO-NE's forecast runs below EIA's demand by about 205 MWh on average, and by about 650 MWh at 02:00–05:00. Pumped-storage pumping load could not be tested, because EIA never reports ISNE pumped storage as negative (`oneoff/pumped_storage_check.py`).
-- **Two clocks.** EIA publishes with a delay of about an hour; the task assumes 2 hours. When even that is missing, the forecast is flagged `reduced_inputs`.
-- **A research project, not an operational forecast.**
 
-## Run locally
-```bash
-uv venv -p 3.12 .venv && uv pip install -p .venv -r requirements.txt   # macOS also needs: brew install libomp
-echo 'EIA_API_KEY=...' > .env                 # gitignored; in Actions the key is the secret EIA_API_KEY
-.venv/bin/python -m pytest -q                 # all tests
-.venv/bin/python -m src.tick --no-git         # one tick against the real EIA API, without committing
-.venv/bin/streamlit run app.py                # the dashboard
-# history / research
-.venv/bin/python -m src.ingest bulk           # re-extract ISNE rows from the bulk files
-.venv/bin/python -m src.quality               # data/clean/quality.json
-.venv/bin/python -m src.backtest              # data/backtest/* (about 16 min)
+- **No weather data.** This is the main limitation.
+  LightGBM is about 4.5 MAPE points behind ISO-NE overall, and about 6.4 points behind in summer, when air-conditioning load follows temperature.
+- **ISO-NE's archived forecast can be revised.** EIA sometimes overwrites it after publication.
+  The backtest compares against this possibly revised archive. The live scoreboard uses the frozen morning copy.
+- **An unexplained ISO-NE bias.** ISO-NE's forecast runs about 205 MWh below EIA demand on average, and about 650 MWh below at 02:00–05:00.
+  Pumped-storage load could not be tested, because EIA never reports ISNE pumped storage as negative (`analysis/`).
+- **Late data.** If demand through 08:00 ET is still missing at 09:40 ET, the forecast uses what is available and is flagged `reduced_inputs`.
+  Forecasts made at 10:00 ET or later are flagged `late` and not scored.
+- **The LightGBM features were changed after the first test results were seen.** See [docs/DECISIONS.md](docs/DECISIONS.md).
+- **This is a research project, not an operational forecast.**
+
+## Project structure
+
 ```
+src/
+  config.py          all settings: deadlines, data delay, paths, model parameters
+  forecast_task.py   the task: origin, cutoff, target hours, the available data
+  ingest.py          EIA bulk and API downloads (raw bytes, all-or-nothing)
+  clean.py           replays raw sources into the clean table and revision log
+  quality.py         data-quality report
+  models.py          seasonal naive, MSTL, LightGBM
+  backtest.py        daily-origin backtest and metrics
+  figures.py         README figures
+  tick.py            the live job
+app.py               Streamlit dashboard (reads committed files only)
+analysis/            one-off checks, not used by src/
+tests/               unit, leakage, tick and backtest-reproduction tests
+data/raw/            bulk extracts and daily API snapshots, byte for byte
+data/clean/          hourly table and revision log, monthly partitions
+data/backtest/       backtest forecasts and metrics
+forecasts/           live forecasts and frozen ISO-NE copies
+models/              monthly LightGBM models and manifest
+scores/, state/      live scores and tick status
+docs/                decisions log and figures
+.github/workflows/   tick and tests
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE).

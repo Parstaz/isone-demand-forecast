@@ -18,12 +18,11 @@ def test_app_renders_on_the_repo_state():
 
 
 def test_app_renders_with_forecast_capture_and_scores(tmp_path):
-    """Populate a fake repo with the tick's own outputs, then render the app against it."""
     now = et("2026-01-20 09:15")
     w = World(tmp_path, "2026-01-01", now)
     _forecast_file(tmp_path, dt.date(2026, 1, 16))
     _forecast_file(tmp_path, dt.date(2026, 1, 17), late=True)
-    tick.run(w.ctx(now))  # scores the 16th/17th, captures ISO-NE for the 20th, forecasts the 21st
+    tick.run(w.ctx(now))
     shutil.copy(APP, tmp_path / "app.py")
     (tmp_path / "data" / "backtest").mkdir(parents=True)
     shutil.copy(REPO / "data" / "backtest" / "metrics.json", tmp_path / "data" / "backtest" / "metrics.json")
@@ -34,5 +33,13 @@ def test_app_renders_with_forecast_capture_and_scores(tmp_path):
 
 def test_app_never_calls_eia_trains_or_injects_css():
     src = APP.read_text()
-    for forbidden in ("api.eia.gov", "import lightgbm", "from src", "import src", "unsafe_allow_html", "st.html", "<style"):
+    for forbidden in (
+        "api.eia.gov",
+        "import lightgbm",
+        "from src",
+        "import src",
+        "unsafe_allow_html",
+        "st.html",
+        "<style",
+    ):
         assert forbidden not in src, forbidden

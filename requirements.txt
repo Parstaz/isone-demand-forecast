@@ -15,7 +15,6 @@ fsspec==2026.9.0
 fugue==0.9.9
 h11==0.16.0
 idna==3.20
-iniconfig==2.3.1
 interface-meta==2.0.1
 itsdangerous==2.2.0
 jinja2==3.1.6
@@ -34,13 +33,10 @@ pandas==3.1.1
 patsy==1.0.3
 pillow==13.0.0
 plotly==7.2.0
-pluggy==1.7.0
 protobuf==7.36.2
 pyarrow==26.0.1
 pydeck==0.9.3
-pygments==2.21.0
 pyparsing==3.3.3
-pytest==9.2.0
 python-dateutil==4.0.0
 python-multipart==0.0.34
 referencing==0.37.0

@@ -1,19 +1,3 @@
-"""Raw ingestion for ISNE. Everything written under data/raw/ is the source's bytes, unchanged.
-
-    python -m src.ingest bulk            # ISNE rows from every EIA-930 six-month BALANCE file
-    python -m src.ingest api [days]      # trailing N days (default 45) of D + DF from the EIA API v2
-
-Bulk: data/raw/bulk/<source file stem>.ISNE.lm-<Last-Modified>.csv holds the header line and every ISNE
-line exactly as it appears in the source file. data/raw/bulk/manifest.jsonl records the source file, URL,
-Last-Modified, download time, row count and sha256. A new extract is written only when its content
-differs from the latest extract of the same source file (EIA bumps Last-Modified daily even when
-nothing changed).
-
-API: each page body is saved byte-for-byte as gzip under
-data/raw/api/isne_<types>_<pulled UTC>_p<NNN>.json.gz. All pages are downloaded and checked first. If
-anything is missing (HTTP error after retries, row count != reported total, a short page), the pull
-raises and nothing is written.
-"""
 from __future__ import annotations
 
 import csv
@@ -30,21 +14,30 @@ from pathlib import Path
 
 import requests
 
-ROOT = Path(__file__).resolve().parents[1]
-RAW = ROOT / "data" / "raw"
-BULK_DIR, API_DIR = RAW / "bulk", RAW / "api"
-BULK_URL = "https://www.eia.gov/electricity/gridmonitor/sixMonthFiles/"
-API_URL = "https://api.eia.gov/v2/electricity/rto/region-data/data/"
-BA = "ISNE"
-PAGE = 5000  # EIA v2 hard cap per request
-RETRIES = 3
+from .config import (
+    API_DIR,
+    API_TIMEOUT_S,
+    API_URL,
+    BA,
+    BULK_DIR,
+    BULK_FIRST_HALF,
+    BULK_TIMEOUT_S,
+    BULK_URL,
+    ROOT,
+    SNAPSHOT_DAYS,
+)
+from .config import API_PAGE_SIZE as PAGE
+from .config import HTTP_RETRIES as RETRIES
+
+USAGE = "usage: python -m src.ingest bulk | api [days]"
 
 
 class IncompletePull(RuntimeError):
-    """The pull did not return every row the API reported; nothing was written."""
+    pass
 
 
 def api_key() -> str:
+    """EIA key from the environment, else from .env."""
     if os.environ.get("EIA_API_KEY"):
         return os.environ["EIA_API_KEY"]
     env = ROOT / ".env"
@@ -56,15 +49,17 @@ def api_key() -> str:
 
 
 def utcnow() -> dt.datetime:
-    return dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+    """Current UTC time, whole seconds."""
+    return dt.datetime.now(dt.UTC).replace(microsecond=0)
 
 
 def stamp(t: dt.datetime) -> str:
+    """Compact UTC timestamp used in raw file names."""
     return t.strftime("%Y%m%dT%H%M%SZ")
 
 
 def get_with_retry(get, url, **kw):
-    """Call get(url, **kw) up to 1 + RETRIES times with exponential backoff; raise on final failure."""
+    """get(url, **kw) with up to RETRIES retries and exponential backoff."""
     for attempt in range(RETRIES + 1):
         try:
             r = get(url, **kw)
@@ -78,13 +73,13 @@ def get_with_retry(get, url, **kw):
             time.sleep(wait)
 
 
-# ---------------------------------------------------------------- bulk
 def bulk_file_names(today: dt.date | None = None) -> list[str]:
+    """EIA-930 six-month BALANCE file names from the first ISNE half-year to today."""
     today = today or utcnow().date()
     out = []
-    for y in range(2015, today.year + 1):
+    for y in range(BULK_FIRST_HALF[0], today.year + 1):
         for half, first_month in (("Jan_Jun", 1), ("Jul_Dec", 7)):
-            if (y, first_month) < (2015, 7) or (y, first_month) > (today.year, today.month):
+            if (y, first_month) < BULK_FIRST_HALF or (y, first_month) > (today.year, today.month):
                 continue
             out.append(f"EIA930_BALANCE_{y}_{half}.csv")
     return out
@@ -105,11 +100,13 @@ def extract_ba_lines(content: bytes, ba: str = BA) -> tuple[bytes, int]:
 
 
 def read_manifest() -> list[dict]:
+    """Entries of data/raw/bulk/manifest.jsonl, oldest first."""
     m = BULK_DIR / "manifest.jsonl"
     return [json.loads(x) for x in m.read_text().splitlines() if x.strip()] if m.exists() else []
 
 
 def backfill_bulk(session=None) -> list[dict]:
+    """Download every bulk file; write a new ISNE extract only if its content changed."""
     s = session or requests.Session()
     BULK_DIR.mkdir(parents=True, exist_ok=True)
     latest_sha = {}
@@ -119,14 +116,16 @@ def backfill_bulk(session=None) -> list[dict]:
     entries = []
     for f in bulk_file_names():
         t0 = time.time()
-        r = get_with_retry(s.get, BULK_URL + f, timeout=600)
+        r = get_with_retry(s.get, BULK_URL + f, timeout=BULK_TIMEOUT_S)
         downloaded = utcnow()
         lm = r.headers.get("Last-Modified")
         body = r.content
-        if not body.lstrip(b"\xef\xbb\xbf").startswith(b'"Balancing Authority"') and not body.startswith(b"Balancing Authority"):
+        if not body.lstrip(b"\xef\xbb\xbf").startswith(b'"Balancing Authority"') and not body.startswith(
+            b"Balancing Authority"
+        ):
             raise IncompletePull(f"{f}: response is not an EIA-930 BALANCE CSV (starts {body[:60]!r})")
         extract, n = extract_ba_lines(body)
-        # independent check: a full CSV parse must find the same number of ISNE rows
+        # cross-check the byte filter with a real CSV parse
         rows = csv.reader(io.StringIO(body.decode("utf-8-sig")))
         hdr = next(rows)
         i = hdr.index("Balancing Authority")
@@ -134,31 +133,41 @@ def backfill_bulk(session=None) -> list[dict]:
         if n != n_check:
             raise IncompletePull(f"{f}: line filter found {n} ISNE rows, CSV parse found {n_check}")
         sha = hashlib.sha256(extract).hexdigest()
-        lm_dt = dt.datetime.strptime(lm, "%a, %d %b %Y %H:%M:%S %Z").replace(tzinfo=dt.timezone.utc) if lm else downloaded
+        lm_dt = dt.datetime.strptime(lm, "%a, %d %b %Y %H:%M:%S %Z").replace(tzinfo=dt.UTC) if lm else downloaded
         name = f"{Path(f).stem}.{BA}.lm-{stamp(lm_dt)}.csv"
-        written = latest_sha.get(f) != sha
+        written = latest_sha.get(f) != sha  # EIA bumps Last-Modified daily even when unchanged
         if written:
             tmp = BULK_DIR / (name + ".part")
             tmp.write_bytes(extract)
             tmp.rename(BULK_DIR / name)
-        e = {"source_file": f, "url": BULK_URL + f, "last_modified": lm, "downloaded_at_utc": downloaded.isoformat(),
-             "source_bytes": len(body), "isne_rows": n, "sha256": sha, "extract_file": name if written else None,
-             "written": written, "unchanged_since_previous_extract": not written}
+        e = {
+            "source_file": f,
+            "url": BULK_URL + f,
+            "last_modified": lm,
+            "downloaded_at_utc": downloaded.isoformat(),
+            "source_bytes": len(body),
+            "isne_rows": n,
+            "sha256": sha,
+            "extract_file": name if written else None,
+            "written": written,
+            "unchanged_since_previous_extract": not written,
+        }
         with open(BULK_DIR / "manifest.jsonl", "a") as fh:
             fh.write(json.dumps(e) + "\n")
         entries.append(e)
-        print(f"{f}: {n} ISNE rows, Last-Modified {lm}, {'written' if written else 'unchanged, skipped'} ({time.time() - t0:.1f}s)")
+        print(
+            f"{f}: {n} ISNE rows, Last-Modified {lm}, {'written' if written else 'unchanged, skipped'} ({time.time() - t0:.1f}s)"
+        )
     return entries
 
 
-# ---------------------------------------------------------------- API
 def fetch_pages(params: dict, get=None) -> list[bytes]:
     """All pages for `params`, as raw bodies. Raises IncompletePull unless every reported row arrived."""
     get = get or requests.get
     bodies, total, offset = [], None, 0
     while True:
         p = {**params, "offset": offset, "length": PAGE}
-        r = get_with_retry(get, API_URL, params=p, timeout=120)
+        r = get_with_retry(get, API_URL, params=p, timeout=API_TIMEOUT_S)
         body = r.content
         try:
             j = json.loads(body)
@@ -184,7 +193,7 @@ def fetch_pages(params: dict, get=None) -> list[bytes]:
 
 
 def write_pages(bodies: list[bytes], out_dir: Path, prefix: str) -> list[Path]:
-    """Write all pages atomically-ish: stage in a temp dir, then move each into place."""
+    """Write pages via a temp dir so a crash never leaves a partial pull."""
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = []
     with tempfile.TemporaryDirectory(dir=out_dir) as tmp:
@@ -200,19 +209,32 @@ def write_pages(bodies: list[bytes], out_dir: Path, prefix: str) -> list[Path]:
     return paths
 
 
-def fetch_api(days: int = 45, types=("D", "DF"), start: str | None = None, get=None, now=None) -> list[bytes]:
-    """All pages of a trailing-window pull, in memory (nothing written). Raises IncompletePull if anything is missing."""
+def fetch_api(
+    days: int = SNAPSHOT_DAYS, types=("D", "DF"), start: str | None = None, get=None, now=None
+) -> list[bytes]:
+    """All pages of a trailing-window pull, in memory; raises IncompletePull if any row is missing."""
     now = now or utcnow()
     if start is None:
         start = (now - dt.timedelta(days=days)).strftime("%Y-%m-%dT%H")
-    params = {"api_key": api_key(), "frequency": "hourly", "data[0]": "value", "facets[respondent][]": BA,
-              "facets[type][]": list(types), "start": start,
-              "sort[0][column]": "period", "sort[0][direction]": "asc", "sort[1][column]": "type", "sort[1][direction]": "asc"}
+    params = {
+        "api_key": api_key(),
+        "frequency": "hourly",
+        "data[0]": "value",
+        "facets[respondent][]": BA,
+        "facets[type][]": list(types),
+        "start": start,
+        "sort[0][column]": "period",
+        "sort[0][direction]": "asc",
+        "sort[1][column]": "type",
+        "sort[1][direction]": "asc",
+    }
     return fetch_pages(params, get=get)
 
 
-def pull_api(days: int = 45, types=("D", "DF"), out_dir: Path = API_DIR, start: str | None = None, get=None, now=None) -> list[Path]:
-    """Fetch, then save every page unchanged (gzip) under out_dir. Writes nothing unless the pull is complete."""
+def pull_api(
+    days: int = SNAPSHOT_DAYS, types=("D", "DF"), out_dir: Path = API_DIR, start: str | None = None, get=None, now=None
+) -> list[Path]:
+    """Fetch, then save every page byte for byte (gzip); writes nothing unless complete."""
     now = now or utcnow()
     if start is None:
         start = (now - dt.timedelta(days=days)).strftime("%Y-%m-%dT%H")
@@ -229,6 +251,6 @@ if __name__ == "__main__":
     if cmd == "bulk":
         backfill_bulk()
     elif cmd == "api":
-        pull_api(days=int(sys.argv[2]) if len(sys.argv) > 2 else 45)
+        pull_api(days=int(sys.argv[2]) if len(sys.argv) > 2 else SNAPSHOT_DAYS)
     else:
-        sys.exit(__doc__)
+        sys.exit(USAGE)
