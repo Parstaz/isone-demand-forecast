@@ -37,3 +37,14 @@ One entry per decision: what was decided, why, and when. Dates come from the git
 ### Monthly partitions (2026-12-09)
 - **What:** the clean table is stored as `data/clean/hourly/YYYY-MM.parquet` and `data/clean/revisions/YYYY-MM.parquet`.
 - **Why:** a tick rewrites only the months it changed, so each commit adds a small file instead of a full copy of the table.
+
+### Weather inputs: design (2026-12-15)
+- **What:** a second LightGBM, `lightgbm_wx`, adds weather from Open-Meteo, using GFS only. It is trained on ERA5 observed weather (2019+). In the backtest on 2024-01-20 onward and in live operation, every weather input comes from the Previous Runs API's `previous_day2` series. The monthly retrain uses ERA5 only up to `ERA5_AVAILABILITY_LAG` (7 days) before the retrain date.
+- **Feature set v1:** temperature and humidity groups only. Cloud, solar and wind are stored but not used.
+- **Points and weights:** one point per load zone, weighted by fixed monthly zone shares from the 2019–2021 EIA-930 subregion data.
+- **Live models:** demand-only `lightgbm` stays live, and both models are always shown.
+- **Why:**
+  - `previous_dayN` comes from the run started 24·N h before the valid hour (`analysis/weather_probe/`). At the 10:00 ET origin, `previous_day1` would leak for 17–23 of 24 target hours. `previous_day2` is safe for every hour, including on DST days.
+  - The Forecast API's freshest run has no history before 2026-04, so it can't be backtested. It is saved for later analysis only.
+  - Every weather value carries an `available_utc`, and `forecast_task.weather_available()` drops anything that was not available at the origin.
+- **Plan:** `docs/WEATHER_PLAN.md`.
