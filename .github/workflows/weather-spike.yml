@@ -1,0 +1,44 @@
+name: weather-spike
+
+# TEMPORARY, branch weather-spike only. Logs what Open-Meteo serves at the 09:40 ET forecast time (docs: spike/README.md).
+# GitHub runs `schedule:` only from the default branch, so this workflow is started by workflow_dispatch
+# (an external cron at 09:40 America/New_York, ref weather-spike). The push trigger registers the workflow
+# and runs it once when the spike code changes.
+on:
+  workflow_dispatch:
+  push:
+    branches: [weather-spike]
+    paths:
+      - .github/workflows/weather-spike.yml
+      - spike/log_weather.py
+
+concurrency:
+  group: weather-spike
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  log:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: weather-spike
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install requests==2.34.2
+      - name: Log Open-Meteo responses
+        run: python spike/log_weather.py
+      - name: Commit logs to weather-spike
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add spike/logs
+          git diff --cached --quiet && exit 0
+          git commit -m "spike: weather log $(TZ=America/New_York date +'%Y-%m-%d %H:%M ET')"
+          for i in 1 2; do git pull --rebase origin weather-spike && git push origin HEAD:weather-spike && exit 0; sleep 5; done
+          exit 1
