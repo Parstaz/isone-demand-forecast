@@ -14,3 +14,7 @@ One-off checks, run by hand. Nothing in `src/` imports these scripts or reads th
 - **Found:** EIA never reports ISNE pumped storage as negative (0 hours), so pumping load cannot be measured from this data.
 - **Found:** the bias stays unexplained: on average ISO-NE's forecast runs 258 MWh below demand in this window.
 - **Run:** `python -m analysis.pumped_storage_check`. Writes `pumped_storage_result.json`.
+
+## weather_probe/
+- **Checked:** what the free Open-Meteo weather APIs and EIA-930 subregion data actually provide, for the weather plan (`docs/WEATHER_PLAN.md`).
+- **Found:** see `weather_probe/README.md`. In short, ERA5 has complete data from 2019 and runs about 6 days behind. Previous Runs `previous_day2` is safe at the 10:00 ET origin but `previous_day1` is not, and GFS has all variables only from 2024-01-20.
