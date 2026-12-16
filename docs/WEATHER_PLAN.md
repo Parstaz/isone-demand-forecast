@@ -446,3 +446,47 @@ There is a new tick step, `step_weather`, that runs before `step_forecast`. It r
 5. **Headline model:** should `lightgbm_wx` become "the" live model in the README and app once it beats demand-only on the live scoreboard for N days? Or should it always be shown as a second model?
 6. **Weights:** fixed monthly shares from the 2019–2021 dev period (my proposal), or something else?
 7. **Spike timing:** is a 1-week `meta.json` logging spike on a branch acceptable before any live change? It needs a temporary workflow on that branch.
+
+---
+
+## 10. Stage 1: done on 2026-12-16 (branch `weather`)
+
+**Built:**
+- `src/weather.py`: chunked fetching within the rate limits (`RateLimiter`, with `X-RateLimit-Cost` recorded), raw bytes saved exactly as received (deterministic gzip, exclusive create, `manifest.jsonl` with sha256), parsing, the clean table, and `select()`. `select()` raises an error on any missing value (W4).
+- `src/config.py`: points, variables, URLs, `ERA5_AVAILABILITY_LAG` (7 d), `GFS_AVAILABILITY_LAG` (7 h), `ECMWF_AVAILABILITY_LAG` (9 h), and `PD2_LEAD` / `RUN_CYCLE`.
+- `src/forecast_task.py`: `weather_available()` and an optional `weather=` / `oracle=` on `forecast()`. Models without `uses_weather` are called exactly as before.
+- `tests/test_weather.py`: W1–W8, plus tests for the module itself. The fixtures are `tests/fixtures/w5_*.parquet`, recorded by `analysis/weather_probe/record_w5.py`, and `weather_availability.json`.
+
+**Change from §4.1:** the clean table is **wide**: one row per (`valid_utc`, `point`, `source`, `issued_utc`), with one column per variable plus `lat_grid`, `lon_grid` and `raw_file`. It is stored as `data/clean/weather/<source>/YYYY-MM.parquet`. That is 5× fewer rows than the long format, with the same information.
+
+**Backfill (real calls, 2026-12-16):**
+- **Requests:** 104 in total, each covering one point and one calendar year, at a total cost of 1,157. None hit a 429 or needed a retry.
+- **Duration:** wall time was about 17.5 h. The manifest shows two pauses (131 min and 905 min) with no errors logged, which fits this Mac sleeping. The requests themselves take about 3 minutes in total.
+- **Size:** raw files are 6.2 MB gzipped (`data/raw/weather/backfill/`); the clean table is 7.8 MB.
+- **`era5`:**
+  - Range: 2018-12-01 to 2026-12-10 23:00 UTC.
+  - Every UTC day is complete for all 8 points and 5 variables, with no gaps.
+- **`gfs_global_pd2`:**
+  - Every UTC day is complete for all 8 points and 5 variables from **2024-01-21** to 2026-12-15, with no gaps.
+  - Before that, temperature and dew point exist for December 2023, but the other variables don't.
+- **First target day with complete `previous_day2` inputs** (all 8 points, including the 24 h before the first hour for `wx_t_roll24` and the lags): **2024-01-22**, two days after the 2024-01-20 start in decision 3. Under W4, target days 2024-01-20 and 21 get no `lightgbm_wx` forecast.
+- **Grid points:** these differ by source. ERA5 snaps to 0.25°, GFS to about 0.13°. Both are stored per row.
+
+**W5 result** (68 valid days, 2026-09-30..12-06, Boston and Burlington, both `previous_day1` and `previous_day2`, checked against 279 single runs):
+- **Exact matches:** 98.4 % of hours match the predicted run on all 5 variables.
+- **Missing runs:** 2 runs are missing from Open-Meteo (2026-10-21 18Z and 11-23 12Z). For the hours they would have covered, the value comes from the next older run.
+- **Replaced runs:** the hours of 2 runs (2026-11-29 12Z and 11-30 12Z) match no single run in either series. These are most likely runs Open-Meteo replaced in one archive. The test treats them pessimistically, as one cycle newer, and they are still safe.
+- **Coincidental newer matches:** 4 hours also match a newer run with identical values. That carries no extra information.
+- **Availability:** every target hour of every origin was available before the origin under the strictest reading, including target 2026-11-01 (25 h) and the origin on the fall-back day.
+- **`previous_day1` would have leaked:** 12–18 of 24 hours per origin.
+- **Limit:** single runs start in April 2026, so the spring change can't be checked directly. A computed sweep covers every origin from 2024 to 2026, with at least 5 h of margin.
+
+**Not done, as agreed:** no `lightgbm_wx` training, no features, no metrics, no tick changes. `data/backtest/` is unchanged, and all 106 tests pass (71 existing plus 35 new).
+
+**Next (stage 2, needs your go-ahead):**
+- Zone weights from 2019–2021 subregion data.
+- `src/weather_features.py` (v1).
+- `LightGBMWxModel`, with an ERA5 retrain cutoff.
+- Dev-only backtest (a).
+- Freezing the design, then the single (b) run.
+- Live `step_weather`.

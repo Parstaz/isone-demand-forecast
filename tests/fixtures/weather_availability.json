@@ -1,0 +1,11 @@
+{
+ "note": "Delay from model run initialisation to availability on Open-Meteo (meta.json last_run_availability_time - last_run_initialisation_time). Measured by analysis/weather_probe on 2026-12-15; the weather-spike branch logs more. Test W8 requires the config lags to exceed the largest delay here by at least 30 minutes.",
+ "margin_minutes": 30,
+ "gfs": [
+  {"meta": "ncep_gfs025", "run": "2026-12-15T12:00Z", "delay_minutes": 380},
+  {"meta": "ncep_gfs013", "run": "2026-12-15T18:00Z", "delay_minutes": 330}
+ ],
+ "ecmwf": [
+  {"meta": "ecmwf_ifs025", "run": "2026-12-15T12:00Z", "delay_minutes": 484}
+ ]
+}

@@ -51,11 +51,33 @@ def shift_local(periods: pd.DatetimeIndex, days: int) -> pd.DatetimeIndex:
     return wall.tz_localize(TZ, ambiguous=np.ones(len(wall), dtype=bool), nonexistent="shift_forward").tz_convert("UTC")
 
 
-def forecast(model, series: pd.Series, D) -> pd.Series:
-    """Run `model.predict(available, D, targets)` for origin D; returns a Series on the target periods."""
+def weather_available(weather: pd.DataFrame, D, sources, oracle: bool = False) -> pd.DataFrame:
+    """Weather known at the origin of D: rows of `sources` with available_utc <= origin(D).
+
+    The rows may describe any valid hour, including D+1; what matters is when they were issued.
+    For each (valid_utc, point, source) only the latest issued_utc among the available rows is kept.
+    `oracle=True` ignores availability (observed weather as an upper bound); only the weather backtest may use it."""
+    w = weather[weather.source.isin(list(sources))]
+    if not oracle:
+        w = w[w.available_utc <= origin(D)]
+    w = w.sort_values("issued_utc", kind="stable").drop_duplicates(["valid_utc", "point", "source"], keep="last")
+    return w.sort_values(["source", "point", "valid_utc"], kind="stable").reset_index(drop=True)
+
+
+def forecast(model, series: pd.Series, D, weather: pd.DataFrame | None = None, oracle: bool = False) -> pd.Series:
+    """Run `model.predict(available, D, targets)` for origin D; returns a Series on the target periods.
+
+    Models with `uses_weather = True` also get `weather=weather_available(weather, D, model.weather_sources)`.
+    Other models are called exactly as before and never see `weather`."""
     targets = target_periods(D)
     avail = available(series, D)
-    f = np.asarray(model.predict(avail, _day(D), targets), dtype=float)
+    if getattr(model, "uses_weather", False):
+        if weather is None:
+            raise ValueError(f"{type(model).__name__} needs weather")
+        wx = weather_available(weather, D, model.weather_sources, oracle=oracle)
+        f = np.asarray(model.predict(avail, _day(D), targets, weather=wx), dtype=float)
+    else:
+        f = np.asarray(model.predict(avail, _day(D), targets), dtype=float)
     if f.shape != (len(targets),):
         raise ValueError(f"{type(model).__name__} returned {f.shape} for {len(targets)} target hours")
     return pd.Series(f, index=targets, name="forecast")
