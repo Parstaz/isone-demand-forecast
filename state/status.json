@@ -1,9 +1,10 @@
 {
- "last_tick_with_changes_utc": "2026-12-17T04:01:02+00:00",
+ "last_tick_with_changes_utc": "2026-12-17T05:00:51+00:00",
  "actions": [
-  "ingest: +0 hours, 1 value updates"
+  "ingest: 2026-12-17 45-day snapshot (+0 hours, 2 value updates)",
+  "score: 2026-12-15"
  ],
- "latest_demand_hour_utc": "2026-12-17T03:00:00+00:00",
+ "latest_demand_hour_utc": "2026-12-17T04:00:00+00:00",
  "latest_forecast_hour_utc": "2026-12-17T05:00:00+00:00",
- "git_sha": "d4a3b71c3104d68c10852100e9c1242a69a6c9d6"
+ "git_sha": "60f3aa0b9bc42f6034b8a7e2dcd0b71a8e1eac6c"
 }
