@@ -1,0 +1,344 @@
+{
+ "weights": {
+  "1": {
+   "ME": 0.09898981004957463,
+   "NH": 0.09749149057061864,
+   "VT": 0.04831912814291379,
+   "CT": 0.24052626132944502,
+   "RI": 0.06308813732859067,
+   "SEMA": 0.11488897461510275,
+   "WCMA": 0.1384913621919964,
+   "NEMA": 0.1982048357717581
+  },
+  "2": {
+   "ME": 0.099235117463639,
+   "NH": 0.09732390478730707,
+   "VT": 0.04693877974543686,
+   "CT": 0.23977372305572994,
+   "RI": 0.06355819780833122,
+   "SEMA": 0.11422302623657862,
+   "WCMA": 0.13893368782126364,
+   "NEMA": 0.20001356308171367
+  },
+  "3": {
+   "ME": 0.10165848233449441,
+   "NH": 0.09849112566470139,
+   "VT": 0.045311560420974846,
+   "CT": 0.23757745999203853,
+   "RI": 0.06465270479646863,
+   "SEMA": 0.11456467380317785,
+   "WCMA": 0.13765274827515836,
+   "NEMA": 0.20009124471298598
+  },
+  "4": {
+   "ME": 0.10411268806199325,
+   "NH": 0.09902994947923342,
+   "VT": 0.04355732232796149,
+   "CT": 0.23438411347558932,
+   "RI": 0.06536759351614861,
+   "SEMA": 0.1151654245157665,
+   "WCMA": 0.13705933013940969,
+   "NEMA": 0.2013235784838977
+  },
+  "5": {
+   "ME": 0.1023800678397724,
+   "NH": 0.09992542070422859,
+   "VT": 0.04218334361328948,
+   "CT": 0.23628050547219132,
+   "RI": 0.06586264708473938,
+   "SEMA": 0.11527863444079023,
+   "WCMA": 0.13616389345996335,
+   "NEMA": 0.20192548738502525
+  },
+  "6": {
+   "ME": 0.09326646085199194,
+   "NH": 0.09765681911447352,
+   "VT": 0.038975094715902464,
+   "CT": 0.24314802487267428,
+   "RI": 0.06796782516911846,
+   "SEMA": 0.12062883644065493,
+   "WCMA": 0.13536677526885635,
+   "NEMA": 0.20299016356632804
+  },
+  "7": {
+   "ME": 0.08955424821298065,
+   "NH": 0.09458134475692104,
+   "VT": 0.03780061649183864,
+   "CT": 0.25072938463339534,
+   "RI": 0.07083578175916128,
+   "SEMA": 0.12627830560218772,
+   "WCMA": 0.13201867547455892,
+   "NEMA": 0.19820164306895638
+  },
+  "8": {
+   "ME": 0.09226332431340145,
+   "NH": 0.09456854454751673,
+   "VT": 0.03803330153829973,
+   "CT": 0.24249352952524664,
+   "RI": 0.07102167817451832,
+   "SEMA": 0.1280124582571562,
+   "WCMA": 0.132386501818367,
+   "NEMA": 0.20122066182549395
+  },
+  "9": {
+   "ME": 0.09692924750107101,
+   "NH": 0.09540710968327003,
+   "VT": 0.04076346022675846,
+   "CT": 0.24029315316896344,
+   "RI": 0.06901802983118117,
+   "SEMA": 0.12079220695110574,
+   "WCMA": 0.13395452808727554,
+   "NEMA": 0.2028422645503746
+  },
+  "10": {
+   "ME": 0.10395000382861479,
+   "NH": 0.09784446123560951,
+   "VT": 0.04519915575702407,
+   "CT": 0.2343922651669954,
+   "RI": 0.0656588148556364,
+   "SEMA": 0.115589221905176,
+   "WCMA": 0.13695690240049374,
+   "NEMA": 0.2004091748504501
+  },
+  "11": {
+   "ME": 0.10261237406069486,
+   "NH": 0.09845417799804868,
+   "VT": 0.047106810498235056,
+   "CT": 0.23540752752461325,
+   "RI": 0.06409264913149727,
+   "SEMA": 0.11556035347723759,
+   "WCMA": 0.13816997824433588,
+   "NEMA": 0.1985961290653374
+  },
+  "12": {
+   "ME": 0.10142947021894204,
+   "NH": 0.09851171095123389,
+   "VT": 0.047655635409388206,
+   "CT": 0.2377017900200754,
+   "RI": 0.06348818875412555,
+   "SEMA": 0.11690061366934473,
+   "WCMA": 0.13812175685300637,
+   "NEMA": 0.1961908341238838
+  }
+ },
+ "hours_used": 26304,
+ "hours_dropped_incomplete": 0,
+ "method": "Fixed monthly load-zone weights for weather features (docs/WEATHER_PLAN.md \u00a72.2, decision 6).\n\nMethod:\n- Source: EIA-930 `electricity/rto/region-sub-ba-data`, parent ISNE, hourly demand of the 8 subregions\n  (4001 ME ... 4008 NEMA), UTC hours ending 2019-01-01T01 .. 2022-01-01T00 = operating days 2019-01-01..2021-12-31.\n  This is development-period data only; the weights are never updated.\n- Raw pages are saved byte for byte to data/raw/eia_subba/ (gzip) with a manifest (sha256 per page).\n- Each hour is assigned to its local operating month (America/New_York, hour-ending minus 1 h).\n  Only hours where all 8 zones have a value are used.\n- weight[month][zone] = sum of that zone's demand in that calendar month over 2019-2021 / sum over all 8 zones.\n  Each month's weights sum to 1.",
+ "inputs": [
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p000.json.gz",
+   "sha256_body": "ad39b18304fe0e04e4e3708bba5cc5e507b4a1c7fa9545183ec7fbd3bad34f64",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p001.json.gz",
+   "sha256_body": "e42a6e62d3d2f818190e2c2ef63fd8b75c47763682c0ff73d9a9d30edce6d68a",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p002.json.gz",
+   "sha256_body": "fa05afe0a1c5a0f39fbc045f35b4863e04656ba0b58d85d94d92bc753edc228f",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p003.json.gz",
+   "sha256_body": "f27ff022d45cf70238477234523e0b08d56a72f33d5e97f1db4a6af679ac3732",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p004.json.gz",
+   "sha256_body": "4ed35e0ff5ccd25a409aa823ad0b2a0d9019e4471489ea47fbf8a0707fa17726",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p005.json.gz",
+   "sha256_body": "e8914add36f3804ba74ceee38263837d1dd826673d5b379ee982c267dc86eaa6",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p006.json.gz",
+   "sha256_body": "41c8cf377bba32c96291a060f7ef57462279f2d74998428951bffb5c27b12ad8",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p007.json.gz",
+   "sha256_body": "a2d1f0fc985dc11627ad256517d83b9f8438efdeca4ac6a51dd3c5cdd29d2cce",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p008.json.gz",
+   "sha256_body": "f5b91057028bd9f91f70000c64eaffe46ecc53ccd989f70a680cf23d43d8a7b4",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p009.json.gz",
+   "sha256_body": "50c3a95abc773ff28716325ee79e12d25e5243b5c60b2efee974bb0d31be17bd",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p010.json.gz",
+   "sha256_body": "3a4a1a30804c65f0489da52dbb49940fa972a4f9370a5a6341d652e8671cf883",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p011.json.gz",
+   "sha256_body": "af78ce184a8a0774079e07695abbafe88cf21d69b0d49a5b610ccd80c2b67176",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p012.json.gz",
+   "sha256_body": "45e3fab15260182bfdb71b5fc449a254100c005449a45f2af09643e0c49f764f",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p013.json.gz",
+   "sha256_body": "4a132e73e37f6c5f155726d80a6b87aa18e255afcbaee61ec2c98fce899c208a",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p014.json.gz",
+   "sha256_body": "ad2ecaeea081b28caedf2496f52ac446ea805f7bb9ad13ef73526dc71f88d344",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p015.json.gz",
+   "sha256_body": "a5210a588a5e71aa9c163db248b583a3e07db3129f838c9ebe53247c8313f56b",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p016.json.gz",
+   "sha256_body": "82c3f16fc6dcaafaef78ddd8c69d2b00d7f6c256f0c22c461417e112e8b8699b",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p017.json.gz",
+   "sha256_body": "eeb3c0d503d83fc645af5ac8d1649280c7b2b424640844bc956b9b202a7e4d54",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p018.json.gz",
+   "sha256_body": "84f090f0f2fbdd87f7bbf2f74ed03e22fe3c6c24009f32757c24299090b5b9ab",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p019.json.gz",
+   "sha256_body": "6ce6f1670be1038a4e8a52b3eb5890ea1d1f0762a7ffb81626a72b3b10a84847",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p020.json.gz",
+   "sha256_body": "c0919ca64e2bd1e2b54e9b3da30d480fdece0a6c3cbc2245700cb96a0d475651",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p021.json.gz",
+   "sha256_body": "d596ea0f90c44c8268398e45ed67d0023bb889726c90ec31e58dfd1a389179ce",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p022.json.gz",
+   "sha256_body": "032e3740d3fabfc48d64327f6d3dbc60994200ac6e5899c635f9a707a78db133",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p023.json.gz",
+   "sha256_body": "e30fab780b5674cd0c567f4832cb2a7ead777f885fd4471db3bbf1395e0d6b08",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p024.json.gz",
+   "sha256_body": "d35a7e56ba1431a697b37a75da08f5a112ddb217d349ee970b5820dcff4ae69e",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p025.json.gz",
+   "sha256_body": "34883e17c70d69b049edd92c6d0532cc532b3edf96aceed08d3dbad9019a4768",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p026.json.gz",
+   "sha256_body": "eae87dd630175c5fb17e85a1eb6067d48337b83d5d3f947fb352f5f1b6990ead",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p027.json.gz",
+   "sha256_body": "dce2bea1f69a7f3284a36f0c86ebc9b28d5d26a7d1b761c9aef78208050a26a7",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p028.json.gz",
+   "sha256_body": "83a2486f152f17376dd30228a75043f3d836592a665374f9b60930e06655d816",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p029.json.gz",
+   "sha256_body": "63b1939f4848e556415c889127652e9b03a21e7eee505efb17d499fa53539194",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p030.json.gz",
+   "sha256_body": "cfed40a3abf82278016ebf05732956b9c93ccd7c874b81832f76860dd0406da3",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p031.json.gz",
+   "sha256_body": "dacf37ce5195600ec5669d7a59c3723987393262a8625841dbeab2b14a0312e6",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p032.json.gz",
+   "sha256_body": "b996ada29d2feced8f766ae9ba1ec72b39e536ad70e680e8a1d840e674545117",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p033.json.gz",
+   "sha256_body": "b6a4746f50922a8fd69541b146e7900589ac2705bdd84ae02e38c0bad59d2595",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p034.json.gz",
+   "sha256_body": "d03e351e3fb5f1fb4bb07afbfce6c6c7c6d28924a1778d4aeaa22ebef2bc1186",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p035.json.gz",
+   "sha256_body": "e19d0747ee8d9f3c7f9766d6ab3d1868c58560be7e1863ac31cc89b841ee7658",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p036.json.gz",
+   "sha256_body": "23bb5a780bd265e3a96bdb5156dfbd1db32832ee4201e1bfff8735955cbdec47",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p037.json.gz",
+   "sha256_body": "3a6b86361a48b8e717e60727a3c9e53454ec5878ded64806152d59825eff855c",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p038.json.gz",
+   "sha256_body": "385e93be355afac19c8ff8c6086577b16e5dc04d91c6aa74611b76b9f7e4ea5a",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p039.json.gz",
+   "sha256_body": "02d0d9144652cc4777205539cefe918a1f04952424ced7f9e1639a5af5cd1373",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p040.json.gz",
+   "sha256_body": "7888eb69c7625756cef78c86e8ef6c966e0cb537d96ca238934ebf761651a177",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p041.json.gz",
+   "sha256_body": "43c72d613355510953f5b9fa5c04e7dd3c5b8e41ea5286b10981d482f9713f85",
+   "rows_total": 210432
+  },
+  {
+   "file": "isne_subba_2019-01-01T01_2022-01-01T00_p042.json.gz",
+   "sha256_body": "21ac100b8ce96682f8ab54d9ea49d663a74b24abfe1ef4fcd38988b76031ea49",
+   "rows_total": 210432
+  }
+ ]
+}

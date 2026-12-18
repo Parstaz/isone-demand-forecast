@@ -1,0 +1,861 @@
+{
+ "meta": {
+  "variant": "a (ERA5 inputs at inference, oracle; upper bound, not achievable live)",
+  "targets": "2019-01-02..2021-12-31",
+  "origins_run": 1095,
+  "origins_skipped_missing_weather": [],
+  "training_origins_skipped_by_retrain": {
+   "2019-01-01": 7,
+   "2019-02-01": 7,
+   "2019-03-01": 7,
+   "2019-04-01": 7,
+   "2019-05-01": 7,
+   "2019-06-01": 7,
+   "2019-07-01": 7,
+   "2019-08-01": 7,
+   "2019-09-01": 7,
+   "2019-10-01": 7,
+   "2019-11-01": 7,
+   "2019-12-01": 7,
+   "2020-01-01": 7,
+   "2020-02-01": 7,
+   "2020-03-01": 7,
+   "2020-04-01": 7,
+   "2020-05-01": 7,
+   "2020-06-01": 7,
+   "2020-07-01": 7,
+   "2020-08-01": 7,
+   "2020-09-01": 7,
+   "2020-10-01": 7,
+   "2020-11-01": 7,
+   "2020-12-01": 7,
+   "2021-01-01": 7,
+   "2021-02-01": 7,
+   "2021-03-01": 7,
+   "2021-04-01": 7,
+   "2021-05-01": 7,
+   "2021-06-01": 7,
+   "2021-07-01": 7,
+   "2021-08-01": 7,
+   "2021-09-01": 7,
+   "2021-10-01": 7,
+   "2021-11-01": 7,
+   "2021-12-01": 7
+  },
+  "features": [
+   "lag_D1",
+   "lag_D7",
+   "lag_D14",
+   "dm1_mean",
+   "dm1_max",
+   "dm1_min",
+   "last_value",
+   "mean_last24",
+   "hour",
+   "weekday",
+   "month",
+   "doy_sin",
+   "doy_cos",
+   "holiday",
+   "day_before_holiday",
+   "day_after_holiday",
+   "dst",
+   "hours_from_origin",
+   "lag_T7",
+   "lag_T14",
+   "dpart_mean",
+   "dpart_ratio_Dm7",
+   "dpart_ratio_Dm1",
+   "last_minus_Dm7",
+   "wx_t",
+   "wx_t_lag1",
+   "wx_t_lag3",
+   "wx_t_roll24",
+   "wx_hdd",
+   "wx_cdd",
+   "wx_day_tmax",
+   "wx_day_tmin",
+   "wx_td",
+   "wx_hi"
+  ],
+  "runtime_s": 162.7
+ },
+ "overall": {
+  "lightgbm_wx_era5": {
+   "MAPE_pct": 3.563,
+   "MAE_MWh": 469.511,
+   "peak_error_MWh": 380.103,
+   "hours": 26280,
+   "days": 1095
+  },
+  "lightgbm_v2": {
+   "MAPE_pct": 6.266,
+   "MAE_MWh": 857.16,
+   "peak_error_MWh": 987.987,
+   "hours": 26280,
+   "days": 1095
+  },
+  "mstl": {
+   "MAPE_pct": 6.988,
+   "MAE_MWh": 959.257,
+   "peak_error_MWh": 1140.118,
+   "hours": 26280,
+   "days": 1095
+  },
+  "seasonal_naive": {
+   "MAPE_pct": 9.301,
+   "MAE_MWh": 1279.3,
+   "peak_error_MWh": 1390.343,
+   "hours": 26280,
+   "days": 1095
+  }
+ },
+ "by_season": {
+  "winter": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 2.974,
+    "MAE_MWh": 414.219,
+    "peak_error_MWh": 294.15,
+    "hours": 6480,
+    "days": 270
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 4.785,
+    "MAE_MWh": 676.773,
+    "peak_error_MWh": 675.411,
+    "hours": 6480,
+    "days": 270
+   },
+   "mstl": {
+    "MAPE_pct": 5.654,
+    "MAE_MWh": 803.011,
+    "peak_error_MWh": 855.762,
+    "hours": 6480,
+    "days": 270
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 7.614,
+    "MAE_MWh": 1068.236,
+    "peak_error_MWh": 981.759,
+    "hours": 6480,
+    "days": 270
+   }
+  },
+  "spring": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 3.869,
+    "MAE_MWh": 448.644,
+    "peak_error_MWh": 311.005,
+    "hours": 6621,
+    "days": 276
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 5.738,
+    "MAE_MWh": 671.02,
+    "peak_error_MWh": 593.81,
+    "hours": 6621,
+    "days": 276
+   },
+   "mstl": {
+    "MAPE_pct": 5.941,
+    "MAE_MWh": 706.526,
+    "peak_error_MWh": 682.046,
+    "hours": 6621,
+    "days": 276
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 7.386,
+    "MAE_MWh": 872.48,
+    "peak_error_MWh": 728.083,
+    "hours": 6621,
+    "days": 276
+   }
+  },
+  "summer": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 4.06,
+    "MAE_MWh": 602.944,
+    "peak_error_MWh": 593.852,
+    "hours": 6624,
+    "days": 276
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 8.822,
+    "MAE_MWh": 1358.469,
+    "peak_error_MWh": 1952.488,
+    "hours": 6624,
+    "days": 276
+   },
+   "mstl": {
+    "MAPE_pct": 9.578,
+    "MAE_MWh": 1470.681,
+    "peak_error_MWh": 2091.43,
+    "hours": 6624,
+    "days": 276
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 14.026,
+    "MAE_MWh": 2147.239,
+    "peak_error_MWh": 2814.457,
+    "hours": 6624,
+    "days": 276
+   }
+  },
+  "fall": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 3.334,
+    "MAE_MWh": 410.409,
+    "peak_error_MWh": 318.871,
+    "hours": 6555,
+    "days": 273
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 5.682,
+    "MAE_MWh": 716.912,
+    "peak_error_MWh": 720.538,
+    "hours": 6555,
+    "days": 273
+   },
+   "mstl": {
+    "MAPE_pct": 6.749,
+    "MAE_MWh": 852.185,
+    "peak_error_MWh": 922.688,
+    "hours": 6555,
+    "days": 273
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 8.126,
+    "MAE_MWh": 1021.791,
+    "peak_error_MWh": 1024.212,
+    "hours": 6555,
+    "days": 273
+   }
+  }
+ },
+ "by_hour": {
+  "0": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 2.627,
+    "MAE_MWh": 308.735,
+    "hours": 1095,
+    "days": 1095
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 4.491,
+    "MAE_MWh": 540.931,
+    "hours": 1095,
+    "days": 1095
+   },
+   "mstl": {
+    "MAPE_pct": 5.172,
+    "MAE_MWh": 617.09,
+    "hours": 1095,
+    "days": 1095
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 8.404,
+    "MAE_MWh": 1015.484,
+    "hours": 1095,
+    "days": 1095
+   }
+  },
+  "1": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 2.978,
+    "MAE_MWh": 338.965,
+    "hours": 1098,
+    "days": 1095
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 4.66,
+    "MAE_MWh": 544.259,
+    "hours": 1098,
+    "days": 1095
+   },
+   "mstl": {
+    "MAPE_pct": 5.377,
+    "MAE_MWh": 624.769,
+    "hours": 1098,
+    "days": 1095
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 8.474,
+    "MAE_MWh": 995.486,
+    "hours": 1098,
+    "days": 1095
+   }
+  },
+  "2": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 3.101,
+    "MAE_MWh": 348.021,
+    "hours": 1092,
+    "days": 1092
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 4.707,
+    "MAE_MWh": 539.39,
+    "hours": 1092,
+    "days": 1092
+   },
+   "mstl": {
+    "MAPE_pct": 5.388,
+    "MAE_MWh": 618.434,
+    "hours": 1092,
+    "days": 1092
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 8.347,
+    "MAE_MWh": 968.058,
+    "hours": 1092,
+    "days": 1092
+   }
+  },
+  "3": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 3.102,
+    "MAE_MWh": 344.93,
+    "hours": 1095,
+    "days": 1095
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 4.794,
+    "MAE_MWh": 546.214,
+    "hours": 1095,
+    "days": 1095
+   },
+   "mstl": {
+    "MAPE_pct": 5.388,
+    "MAE_MWh": 615.514,
+    "hours": 1095,
+    "days": 1095
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 8.331,
+    "MAE_MWh": 960.522,
+    "hours": 1095,
+    "days": 1095
+   }
+  },
+  "4": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 3.0,
+    "MAE_MWh": 338.558,
+    "hours": 1095,
+    "days": 1095
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 4.672,
+    "MAE_MWh": 538.939,
+    "hours": 1095,
+    "days": 1095
+   },
+   "mstl": {
+    "MAPE_pct": 5.352,
+    "MAE_MWh": 617.757,
+    "hours": 1095,
+    "days": 1095
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 8.244,
+    "MAE_MWh": 959.389,
+    "hours": 1095,
+    "days": 1095
+   }
+  },
+  "5": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 2.907,
+    "MAE_MWh": 338.925,
+    "hours": 1095,
+    "days": 1095
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 4.692,
+    "MAE_MWh": 558.886,
+    "hours": 1095,
+    "days": 1095
+   },
+   "mstl": {
+    "MAPE_pct": 5.335,
+    "MAE_MWh": 636.116,
+    "hours": 1095,
+    "days": 1095
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 8.169,
+    "MAE_MWh": 981.637,
+    "hours": 1095,
+    "days": 1095
+   }
+  },
+  "6": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 2.985,
+    "MAE_MWh": 370.408,
+    "hours": 1095,
+    "days": 1095
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 4.742,
+    "MAE_MWh": 603.24,
+    "hours": 1095,
+    "days": 1095
+   },
+   "mstl": {
+    "MAPE_pct": 5.195,
+    "MAE_MWh": 660.869,
+    "hours": 1095,
+    "days": 1095
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 7.965,
+    "MAE_MWh": 1021.92,
+    "hours": 1095,
+    "days": 1095
+   }
+  },
+  "7": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 3.121,
+    "MAE_MWh": 406.416,
+    "hours": 1095,
+    "days": 1095
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 4.937,
+    "MAE_MWh": 656.159,
+    "hours": 1095,
+    "days": 1095
+   },
+   "mstl": {
+    "MAPE_pct": 5.265,
+    "MAE_MWh": 702.5,
+    "hours": 1095,
+    "days": 1095
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 7.942,
+    "MAE_MWh": 1070.405,
+    "hours": 1095,
+    "days": 1095
+   }
+  },
+  "8": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 3.538,
+    "MAE_MWh": 465.212,
+    "hours": 1095,
+    "days": 1095
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 5.353,
+    "MAE_MWh": 717.197,
+    "hours": 1095,
+    "days": 1095
+   },
+   "mstl": {
+    "MAPE_pct": 5.798,
+    "MAE_MWh": 782.002,
+    "hours": 1095,
+    "days": 1095
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 8.405,
+    "MAE_MWh": 1147.765,
+    "hours": 1095,
+    "days": 1095
+   }
+  },
+  "9": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 4.558,
+    "MAE_MWh": 598.608,
+    "hours": 1095,
+    "days": 1095
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 6.552,
+    "MAE_MWh": 868.235,
+    "hours": 1095,
+    "days": 1095
+   },
+   "mstl": {
+    "MAPE_pct": 6.942,
+    "MAE_MWh": 930.849,
+    "hours": 1095,
+    "days": 1095
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 9.556,
+    "MAE_MWh": 1297.956,
+    "hours": 1095,
+    "days": 1095
+   }
+  },
+  "10": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 5.256,
+    "MAE_MWh": 691.007,
+    "hours": 1095,
+    "days": 1095
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 7.664,
+    "MAE_MWh": 1015.126,
+    "hours": 1095,
+    "days": 1095
+   },
+   "mstl": {
+    "MAPE_pct": 8.029,
+    "MAE_MWh": 1076.499,
+    "hours": 1095,
+    "days": 1095
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 10.852,
+    "MAE_MWh": 1471.407,
+    "hours": 1095,
+    "days": 1095
+   }
+  },
+  "11": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 5.492,
+    "MAE_MWh": 725.797,
+    "hours": 1095,
+    "days": 1095
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 8.322,
+    "MAE_MWh": 1111.831,
+    "hours": 1095,
+    "days": 1095
+   },
+   "mstl": {
+    "MAPE_pct": 8.72,
+    "MAE_MWh": 1179.937,
+    "hours": 1095,
+    "days": 1095
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 11.63,
+    "MAE_MWh": 1590.042,
+    "hours": 1095,
+    "days": 1095
+   }
+  },
+  "12": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 5.536,
+    "MAE_MWh": 737.331,
+    "hours": 1095,
+    "days": 1095
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 8.639,
+    "MAE_MWh": 1168.7,
+    "hours": 1095,
+    "days": 1095
+   },
+   "mstl": {
+    "MAPE_pct": 9.107,
+    "MAE_MWh": 1245.773,
+    "hours": 1095,
+    "days": 1095
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 12.008,
+    "MAE_MWh": 1661.375,
+    "hours": 1095,
+    "days": 1095
+   }
+  },
+  "13": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 5.534,
+    "MAE_MWh": 743.579,
+    "hours": 1095,
+    "days": 1095
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 8.755,
+    "MAE_MWh": 1201.134,
+    "hours": 1095,
+    "days": 1095
+   },
+   "mstl": {
+    "MAPE_pct": 9.29,
+    "MAE_MWh": 1288.233,
+    "hours": 1095,
+    "days": 1095
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 12.137,
+    "MAE_MWh": 1703.06,
+    "hours": 1095,
+    "days": 1095
+   }
+  },
+  "14": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 5.115,
+    "MAE_MWh": 692.841,
+    "hours": 1095,
+    "days": 1095
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 8.576,
+    "MAE_MWh": 1196.44,
+    "hours": 1095,
+    "days": 1095
+   },
+   "mstl": {
+    "MAPE_pct": 9.235,
+    "MAE_MWh": 1300.047,
+    "hours": 1095,
+    "days": 1095
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 11.878,
+    "MAE_MWh": 1694.984,
+    "hours": 1095,
+    "days": 1095
+   }
+  },
+  "15": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 4.469,
+    "MAE_MWh": 618.951,
+    "hours": 1095,
+    "days": 1095
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 8.171,
+    "MAE_MWh": 1175.04,
+    "hours": 1095,
+    "days": 1095
+   },
+   "mstl": {
+    "MAPE_pct": 8.938,
+    "MAE_MWh": 1293.233,
+    "hours": 1095,
+    "days": 1095
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 11.35,
+    "MAE_MWh": 1660.1,
+    "hours": 1095,
+    "days": 1095
+   }
+  },
+  "16": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 3.703,
+    "MAE_MWh": 535.552,
+    "hours": 1095,
+    "days": 1095
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 7.557,
+    "MAE_MWh": 1138.243,
+    "hours": 1095,
+    "days": 1095
+   },
+   "mstl": {
+    "MAPE_pct": 8.419,
+    "MAE_MWh": 1272.855,
+    "hours": 1095,
+    "days": 1095
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 10.534,
+    "MAE_MWh": 1604.713,
+    "hours": 1095,
+    "days": 1095
+   }
+  },
+  "17": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 3.0,
+    "MAE_MWh": 453.902,
+    "hours": 1095,
+    "days": 1095
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 6.891,
+    "MAE_MWh": 1092.506,
+    "hours": 1095,
+    "days": 1095
+   },
+   "mstl": {
+    "MAPE_pct": 7.747,
+    "MAE_MWh": 1229.15,
+    "hours": 1095,
+    "days": 1095
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 9.569,
+    "MAE_MWh": 1528.938,
+    "hours": 1095,
+    "days": 1095
+   }
+  },
+  "18": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 2.512,
+    "MAE_MWh": 388.412,
+    "hours": 1095,
+    "days": 1095
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 6.347,
+    "MAE_MWh": 1024.927,
+    "hours": 1095,
+    "days": 1095
+   },
+   "mstl": {
+    "MAPE_pct": 7.246,
+    "MAE_MWh": 1167.786,
+    "hours": 1095,
+    "days": 1095
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 8.695,
+    "MAE_MWh": 1414.61,
+    "hours": 1095,
+    "days": 1095
+   }
+  },
+  "19": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 2.571,
+    "MAE_MWh": 395.821,
+    "hours": 1095,
+    "days": 1095
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 6.07,
+    "MAE_MWh": 968.701,
+    "hours": 1095,
+    "days": 1095
+   },
+   "mstl": {
+    "MAPE_pct": 7.036,
+    "MAE_MWh": 1121.287,
+    "hours": 1095,
+    "days": 1095
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 8.24,
+    "MAE_MWh": 1328.567,
+    "hours": 1095,
+    "days": 1095
+   }
+  },
+  "20": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 2.621,
+    "MAE_MWh": 391.991,
+    "hours": 1095,
+    "days": 1095
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 5.981,
+    "MAE_MWh": 927.889,
+    "hours": 1095,
+    "days": 1095
+   },
+   "mstl": {
+    "MAPE_pct": 6.957,
+    "MAE_MWh": 1077.939,
+    "hours": 1095,
+    "days": 1095
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 8.007,
+    "MAE_MWh": 1256.641,
+    "hours": 1095,
+    "days": 1095
+   }
+  },
+  "21": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 2.593,
+    "MAE_MWh": 370.415,
+    "hours": 1095,
+    "days": 1095
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 5.918,
+    "MAE_MWh": 872.382,
+    "hours": 1095,
+    "days": 1095
+   },
+   "mstl": {
+    "MAPE_pct": 7.069,
+    "MAE_MWh": 1038.213,
+    "hours": 1095,
+    "days": 1095
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 8.033,
+    "MAE_MWh": 1194.758,
+    "hours": 1095,
+    "days": 1095
+   }
+  },
+  "22": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 2.505,
+    "MAE_MWh": 332.638,
+    "hours": 1095,
+    "days": 1095
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 5.916,
+    "MAE_MWh": 809.524,
+    "hours": 1095,
+    "days": 1095
+   },
+   "mstl": {
+    "MAPE_pct": 7.232,
+    "MAE_MWh": 982.752,
+    "hours": 1095,
+    "days": 1095
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 8.155,
+    "MAE_MWh": 1121.107,
+    "hours": 1095,
+    "days": 1095
+   }
+  },
+  "23": {
+   "lightgbm_wx_era5": {
+    "MAPE_pct": 2.692,
+    "MAE_MWh": 331.269,
+    "hours": 1095,
+    "days": 1095
+   },
+   "lightgbm_v2": {
+    "MAPE_pct": 5.984,
+    "MAE_MWh": 755.939,
+    "hours": 1095,
+    "days": 1095
+   },
+   "mstl": {
+    "MAPE_pct": 7.489,
+    "MAE_MWh": 942.557,
+    "hours": 1095,
+    "days": 1095
+   },
+   "seasonal_naive": {
+    "MAPE_pct": 8.292,
+    "MAE_MWh": 1054.205,
+    "hours": 1095,
+    "days": 1095
+   }
+  }
+ }
+}

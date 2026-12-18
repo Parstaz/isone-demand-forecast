@@ -94,8 +94,11 @@ FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 WX_MODEL = "gfs_global"  # the only forecast model used for modelling
 ERA5 = "era5"
 PD2 = f"{WX_MODEL}_pd2"  # Previous Runs API, <var>_previous_day2
-ERA5_START = dt.date(2018, 12, 1)  # 2019 targets need up to 14 days of earlier weather
-PD2_START = dt.date(2023, 12, 1)  # variant (b) scores from 2024-01-20; GFS has all variables from 2024-01-21
+ERA5_START = dt.date(
+    2015, 6, 1
+)  # before the first LightGBM origin (2015-07-16), so lightgbm_wx trains on the same origins as v2
+PD2_START = dt.date(2023, 12, 1)  # variant (b) scores from 2024-01-22; GFS has all variables from 2024-01-21
+PD2_DEV_CHECK = (dt.date(2021, 3, 24), dt.date(2021, 12, 31))  # temperature-only forecast-error check (dev only)
 # A value counts as available only at valid_utc + ERA5_AVAILABILITY_LAG. Measured lag on 2026-12-15: about 6 days.
 ERA5_AVAILABILITY_LAG = dt.timedelta(days=7)
 PD2_LEAD = dt.timedelta(hours=48)  # previous_day2 at valid t comes from the run initialised at floor(t - 48 h)
@@ -103,6 +106,14 @@ RUN_CYCLE = dt.timedelta(hours=6)
 # Run initialisation -> available on Open-Meteo. Measured max 6 h 20 min (GFS) and 8 h 04 min (ECMWF), plus margin.
 GFS_AVAILABILITY_LAG = dt.timedelta(hours=7)
 ECMWF_AVAILABILITY_LAG = dt.timedelta(hours=9)
+WX_DEGREE_DAY_BASE_C = 18.3  # 65 F, the usual degree-day base
+# Stage 2 runs the weather backtest on the development period only. While True, no test-period target can be computed.
+WEATHER_TEST_PERIOD_LOCKED = True
+# Live weather step in the tick (previous_day2 fetch, lightgbm_wx, freshest-run logging). Off: nothing goes live yet.
+WEATHER_LIVE_ENABLED = False
+WEATHER_LIVE_DIR = WEATHER_RAW_DIR / "live"
+FRESHEST_MODELS = {"gfs_global": "ncep_gfs013", "ecmwf_ifs025": "ecmwf_ifs025"}  # Forecast API model -> meta.json name
+META_URL = "https://api.open-meteo.com/data/{}/static/meta.json"
 OPEN_METEO_COST_PER_MINUTE = 500  # free tier allows 600 per minute; stay below it
 OPEN_METEO_TIMEOUT_S = 300
 

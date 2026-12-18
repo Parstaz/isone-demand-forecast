@@ -490,3 +490,80 @@ There is a new tick step, `step_weather`, that runs before `step_forecast`. It r
 - Dev-only backtest (a).
 - Freezing the design, then the single (b) run.
 - Live `step_weather`.
+
+---
+
+## 11. Stage 2: done on 2026-12-18 (branch `weather`). Development period only.
+
+**Changes and additions:**
+- **ERA5 start moved to 2015-06-01** (decided 2026-12-17). `lightgbm_wx` now trains on exactly the same origins as v2 (from 2015-07-16). The 32 extra ERA5 requests and 8 GFS `previous_day2` requests for 2021 were appended to the same manifest. All ERA5 requests pin `models=era5`.
+- **Zone weights:** `src/zone_weights.py` and `data/clean/weather/zone_weights.json`.
+  - Input: EIA-930 subregion demand, 2019–2021. Raw pages are in `data/raw/eia_subba/` (43 pages, sha256 in the manifest; no page contains the API key).
+  - All 26,304 hours were used and none dropped.
+  - Each month's weights are that month's share of each zone's demand and sum to 1. For example, July: CT 25.1 %, NEMA 19.8 %, WCMA 13.2 %, SEMA 12.6 %, NH 9.5 %, ME 9.0 %, RI 7.1 %, VT 3.8 %.
+- **v1 features** (`src/weather_features.py`):
+  - As fixed in §0.
+  - `wx_hi` equals `wx_t` wherever NOAA's heat index is not defined (below about 80 °F). Below that point, NOAA's simple formula runs up to about 1.6 °C below the air temperature.
+- **`LightGBMWxModel`:**
+  - Same as live v2: the parameters, the 600 rounds, the monthly retrain, the first origin and the v2 demand and calendar features. Only the weather columns are added.
+  - Training reads ERA5 only, cut at `available_utc ≤ R 00:00 ET`. Every retrain drops exactly 7 trailing origins for that reason.
+  - Inference reads only `inference_source`.
+  - Tests cover both sources:
+    - training rows equal the ERA5-derived features, and the model refuses non-ERA5 training data;
+    - changing ERA5 can't change a `previous_day2` forecast;
+    - a forecast without `previous_day2` raises an error instead of falling back to ERA5;
+    - `LoadedLightGBMWx` is `previous_day2` only.
+- **`src/backtest_weather.py`:**
+  - `WEATHER_TEST_PERIOD_LOCKED = True` makes it refuse any origin with a target after 2021-12-31.
+  - It reads the existing models' forecasts with a `split == "dev"` parquet filter.
+  - Outputs go only to `data/backtest/weather/`.
+- **Live step** (`src/tick_weather.py` plus gated hooks in `tick.py`): off via `WEATHER_LIVE_ENABLED = False`.
+  - It freezes the `previous_day2` pull from 09:00 ET on D. A pull counts only if every point has every v1 variable for every needed hour.
+  - It waits for weather until 09:40, then forecasts without `lightgbm_wx` and writes `state/no_weather.jsonl`. The score row is then `scored=False, no_weather=True`.
+  - It saves each new freshest GFS or ECMWF run once, but not if `meta.json` changed during the fetch. Failures there never stop the tick.
+  - Monthly: an ERA5 top-up and retrain, written to `models/lightgbm_wx_YYYY-MM.txt`.
+  - It has 8 tests against a mocked Open-Meteo. With the flag off, Open-Meteo is never called and the output files are unchanged.
+- **Tests:** 128 pass (106 before, plus 22). `data/backtest/forecasts.parquet` and `metrics.json` are unchanged, and the byte-identical reproduction test passes.
+
+### Dev results, variant (a): ERA5 inputs at forecast time, an upper bound and not achievable live
+
+Targets 2019-01-02..2021-12-31. All 4 models are scored on the same 26,280 hours (1,095 days). The v2, MSTL and naive numbers equal the committed dev metrics.
+
+| Dev | MAPE % | MAE MWh | Daily peak error MWh |
+|---|---:|---:|---:|
+| lightgbm_wx (ERA5) | 3.56 | 470 | 380 |
+| lightgbm v2 | 6.27 | 857 | 988 |
+| MSTL | 6.99 | 959 | 1,140 |
+| Seasonal naive | 9.30 | 1,279 | 1,390 |
+
+| Dev MAPE % | Winter | Spring | Summer | Fall |
+|---|---:|---:|---:|---:|
+| lightgbm_wx (ERA5) | 2.97 | 3.87 | 4.06 | 3.33 |
+| lightgbm v2 | 4.79 | 5.74 | 8.82 | 5.68 |
+| MSTL | 5.65 | 5.94 | 9.58 | 6.75 |
+| Seasonal naive | 7.61 | 7.39 | 14.03 | 8.13 |
+
+By hour of day (local start hour), `lightgbm_wx` is lowest at night and in the evening: 2.5–3.1 % from 18:00 to 07:00. It is highest at midday: 5.1–5.5 % from 10:00 to 14:00, against 7.7–8.8 % for v2. The full tables by hour, with MAE as well, are in `data/backtest/weather/dev_metrics.json`.
+
+### Dev forecast-error check (item 5): temperature-only model trained on ERA5, targets 2021-04-01..2021-12-30
+
+Both inputs are scored on the same 6,577 hours. Target 2021-12-31 has no GFS input, because the 2021 `previous_day2` backfill ends at 2021-12-31 UTC.
+
+| MAPE % (MAE MWh) | Overall | Winter (Dec) | Spring (Apr–May) | Summer | Fall |
+|---|---:|---:|---:|---:|---:|
+| ERA5 temperature | 3.63 (476) | 3.18 (437) | 3.81 (437) | 3.80 (561) | 3.49 (429) |
+| GFS `previous_day2` temperature | 4.35 (590) | 3.50 (481) | 4.18 (486) | 5.41 (827) | 3.67 (455) |
+| Gap | +0.72 | +0.32 | +0.37 | **+1.61** | +0.18 |
+
+Daily peak error: 428 MWh with ERA5 vs 604 MWh with GFS (summer: 604 vs 1,007).
+
+**Diagnostic** (no metrics): load-weighted GFS `previous_day2` minus ERA5 temperature, at target hours.
+
+| Season | Bias | MAE |
+|---|---:|---:|
+| Summer | −0.98 °C | 1.42 °C |
+| Spring | −1.36 °C | 1.63 °C |
+| Fall | −0.39 °C | 1.07 °C |
+| Winter | +0.02 °C | 1.25 °C |
+
+In summer, GFS runs 1.5–2.0 °C cooler than ERA5 overnight and in the evening (18:00–06:00), and is unbiased from 08:00 to 13:00.

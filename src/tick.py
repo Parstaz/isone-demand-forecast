@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -50,6 +51,7 @@ from .config import (
     TICK_COMMIT_PATHS,
     TICK_PULL_DAYS,
     TZ,
+    WEATHER_LIVE_ENABLED,
 )
 from .ingest import fetch_api, stamp, write_pages
 from .models import FEATURE_SETS, LightGBMModel, SeasonalNaive, features
@@ -62,6 +64,9 @@ class Ctx:
     fetch: Callable[[int, pd.Timestamp], list[bytes]]  # (days, now) -> raw page bodies
     git_sha: str = "unknown"
     lgb_rounds: int = LGB_ROUNDS
+    weather_enabled: bool = WEATHER_LIVE_ENABLED  # live weather steps (src/tick_weather.py); off for now
+    wx_get: Callable | None = None  # requests.get-like, for Open-Meteo; None = requests.get
+    wx_sleep: Callable[[float], None] = time.sleep
     actions: list[str] = field(default_factory=list)
     changed: list[Path] = field(default_factory=list)
 
@@ -253,6 +258,13 @@ def step_forecast(c: Ctx, h: pd.DataFrame) -> None:
     cut = task.cutoff(D)
     data_ok = bool(pd.notna(series.get(cut, np.nan)))
     go, reduced, late = forecast_decision(c.now, data_ok)
+    wx_rows = None
+    if go and c.weather_enabled:
+        from . import tick_weather as tw
+
+        wx_rows = tw.pd2_rows(c, D)
+        if wx_rows is None and c.now_et.time() < REDUCED_INPUTS_FROM and not late:
+            return  # wait for previous_day2 until the reduced-inputs time, like missing demand
     if not go:
         return
     avail = task.available(series, D).dropna()
@@ -260,8 +272,15 @@ def step_forecast(c: Ctx, h: pd.DataFrame) -> None:
     mpath = model_path(c, D.replace(day=1))
     lgbm = LiveLightGBM(mpath)
     parts = []
-    for model, file, sha in ((SeasonalNaive(), "", ""), (lgbm, mpath.name, lgbm.sha256)):
-        f = task.forecast(model, series, D)
+    runs = [(SeasonalNaive(), "", ""), (lgbm, mpath.name, lgbm.sha256)]
+    if c.weather_enabled:
+        wx_model = tw.live_model(c, D)
+        if wx_rows is not None and wx_model is not None:
+            runs.append((wx_model, wx_model.path.name, _sha256(wx_model.path)))
+        else:
+            tw.log_no_weather(c, target)
+    for model, file, sha in runs:
+        f = task.forecast(model, series, D, weather=wx_rows) if c.weather_enabled else task.forecast(model, series, D)
         parts.append(
             pd.DataFrame(
                 {
@@ -282,6 +301,9 @@ def step_forecast(c: Ctx, h: pd.DataFrame) -> None:
             )
         )
     out = pd.concat(parts, ignore_index=True)
+    if c.weather_enabled:
+        out["no_weather"] = wx_rows is None
+        out["weather_raw_file"] = tw.pd2_path(c, D).name if wx_rows is not None else ""
     if out.forecast_mwh.isna().any():
         raise RuntimeError(f"forecast for {target} has missing values")
     write_exclusive(out, path)
@@ -365,6 +387,25 @@ def step_score(c: Ctx, h: pd.DataFrame) -> None:
                     "forecast_made_at_utc": g.created_at_utc.iloc[0],
                 }
             )
+        if c.weather_enabled:
+            from . import tick_weather as tw
+
+            for r in rows:
+                if r["operating_date"] == str(X):
+                    r.setdefault("no_weather", False)
+            if "lightgbm_wx" not in set(fc.model) and str(X) in tw.no_weather_days(c):
+                rows.append(
+                    {
+                        **base,
+                        "model": "lightgbm_wx",
+                        "scored": False,
+                        **_metrics(np.array([]), np.array([])),
+                        "reduced_inputs": bool(fc.reduced_inputs.iloc[0]),
+                        "late": bool(fc.late.iloc[0]),
+                        "no_weather": True,
+                        "forecast_made_at_utc": fc.created_at_utc.iloc[0],
+                    }
+                )
         if no_bench:
             rows.append(
                 {
@@ -392,7 +433,11 @@ def step_score(c: Ctx, h: pd.DataFrame) -> None:
             )
     if not rows:
         return
-    new = pd.DataFrame(rows)[SCORE_COLS]
+    cols = SCORE_COLS + (["no_weather"] if c.weather_enabled else [])
+    new = pd.DataFrame(rows)
+    if c.weather_enabled:
+        new["no_weather"] = new.get("no_weather", pd.Series(False, index=new.index)).fillna(False).astype(bool)
+    new = new[cols]
     out = new if old.empty else pd.concat([old, new], ignore_index=True)
     path.parent.mkdir(parents=True, exist_ok=True)
     out.to_parquet(path, index=False)
@@ -420,7 +465,14 @@ def run(c: Ctx) -> list[str]:
     """One idempotent tick; returns the actions taken."""
     h = step_ingest(c)
     step_retrain(c, h)
+    if c.weather_enabled:
+        from . import tick_weather as tw
+
+        tw.step_retrain_wx(c, h)
     step_capture(c, h)
+    if c.weather_enabled:
+        tw.step_freshest(c)
+        tw.step_pd2(c)
     step_forecast(c, h)
     step_score(c, h)
     if c.changed:

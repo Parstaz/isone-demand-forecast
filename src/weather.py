@@ -185,14 +185,17 @@ def chunks(start: dt.date, end: dt.date) -> list[tuple[dt.date, dt.date]]:
     return out
 
 
-def backfill(source: str, end: dt.date, root: Path = WEATHER_BACKFILL_DIR, get=None, limiter=None) -> list[Path]:
-    """Fetch one source for every point, one request per point and calendar year. Skips files that exist."""
+def backfill(
+    source: str, end: dt.date, root: Path = WEATHER_BACKFILL_DIR, get=None, limiter=None, start: dt.date | None = None
+) -> list[Path]:
+    """Fetch one source for every point, one request per point and calendar year. Skips files that exist.
+    `start` defaults to the source's first date (ERA5_START / PD2_START); pass it to add an earlier range."""
     limiter = limiter or RateLimiter()
     manifest = root / "manifest.jsonl"
     if source == ERA5:
-        url, start, extra, names = ERA5_URL, ERA5_START, {"models": "era5"}, WEATHER_VARS
+        url, default_start, extra, names = ERA5_URL, ERA5_START, {"models": "era5"}, WEATHER_VARS
     elif source == PD2:
-        url, start, extra, names = (
+        url, default_start, extra, names = (
             PREVIOUS_RUNS_URL,
             PD2_START,
             {"models": WX_MODEL},
@@ -200,6 +203,7 @@ def backfill(source: str, end: dt.date, root: Path = WEATHER_BACKFILL_DIR, get=N
         )
     else:
         raise ValueError(source)
+    start = start or default_start
     written = []
     for point, (lat, lon) in WEATHER_POINTS.items():
         for a, b in chunks(start, end):
@@ -323,10 +327,13 @@ def main(argv=None):
     ap.add_argument("cmd", choices=["backfill", "build"])
     ap.add_argument("source", nargs="?", choices=["era5", "pd2"])
     ap.add_argument("--end", default=str(pd.Timestamp.now(tz=TZ).date()))
+    ap.add_argument("--start")
     a = ap.parse_args(argv)
     if a.cmd == "backfill":
         for s in [ERA5, PD2] if a.source is None else [ERA5 if a.source == "era5" else PD2]:
-            print(f"backfill {s} to {a.end}: {len(backfill(s, dt.date.fromisoformat(a.end)))} new files")
+            print(
+                f"backfill {s} to {a.end}: {len(backfill(s, dt.date.fromisoformat(a.end), start=dt.date.fromisoformat(a.start) if a.start else None))} new files"
+            )
     else:
         print(f"build: {len(build_clean())} partitions written")
 

@@ -251,7 +251,8 @@ def test_pd2_availability_holds_for_every_origin_2024_2026():
 def test_W6_oracle_is_off_by_default_and_absent_from_tick():
     assert inspect.signature(task.weather_available).parameters["oracle"].default is False
     assert inspect.signature(task.forecast).parameters["oracle"].default is False
-    assert "oracle" not in (ROOT / "src" / "tick.py").read_text()
+    for live in ("tick.py", "tick_weather.py"):
+        assert "oracle" not in (ROOT / "src" / live).read_text(), live
     D = ORIGINS[0]
     wx = synthetic_runs(D)
     assert len(task.weather_available(wx, D, [SYN], oracle=True)) > len(task.weather_available(wx, D, [SYN]))

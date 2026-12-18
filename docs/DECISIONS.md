@@ -48,3 +48,10 @@ One entry per decision: what was decided, why, and when. Dates come from the git
   - The Forecast API's freshest run has no history before 2026-04, so it can't be backtested. It is saved for later analysis only.
   - Every weather value carries an `available_utc`, and `forecast_task.weather_available()` drops anything that was not available at the origin.
 - **Plan:** `docs/WEATHER_PLAN.md`.
+
+### Weather stage 2 choices (2026-12-17)
+- **ERA5 from 2015-06-01:** `lightgbm_wx` trains on the same origins as the live v2 model. With ERA5 from 2018-12 only, the early-2019 dev models would have had a few weeks of training rows, so the comparison would have measured training length, not weather.
+- **Heat index below about 80 °F equals the air temperature:** NOAA's heat index is not defined there, and NOAA's simple formula gives values up to about 1.6 °C below the air temperature.
+- **Clean weather table is wide:** one column per variable, with the same keys and timestamps as before.
+- **Live weather step is built but off:** `WEATHER_LIVE_ENABLED = False`. When it's on and no complete `previous_day2` exists by 09:40 ET, `lightgbm_wx` gets no forecast, and the day counts as missed (`no_weather`).
+- **Test period stays locked:** the weather backtest cannot compute test-period targets while `WEATHER_TEST_PERIOD_LOCKED` is True.
