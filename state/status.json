@@ -1,9 +1,9 @@
 {
- "last_tick_with_changes_utc": "2026-12-18T23:01:08+00:00",
+ "last_tick_with_changes_utc": "2026-12-19T00:01:01+00:00",
  "actions": [
-  "ingest: +0 hours, 17 value updates"
+  "ingest: +0 hours, 1 value updates"
  ],
- "latest_demand_hour_utc": "2026-12-18T22:00:00+00:00",
+ "latest_demand_hour_utc": "2026-12-18T23:00:00+00:00",
  "latest_forecast_hour_utc": "2026-12-19T05:00:00+00:00",
- "git_sha": "b9eb63be98560709f2be335b8a73ad77093825a1"
+ "git_sha": "aaefdc9dcac35404bc0d99bb2dd2fa4c55ea220a"
 }
